@@ -67,11 +67,23 @@ defmodule PesqueWeb.Router do
   # The spec puts no limit on writes, so this number is ours: a write is the
   # expensive request on this server (MST rebuild, a signature, an fsync, and
   # SQLite's single writer lock held for the lot), the one a client loop can
-  # turn into a stall for everyone else. It runs before the auth plug, like
-  # every other limit here, so a flood is refused before it costs a token
-  # verification.
+  # turn into a stall for everyone else. The address limit runs before auth so
+  # a flood is refused before it costs a token verification. The account limit
+  # runs after auth, when the DID is available.
   pipeline :write_limits do
-    plug PesqueWeb.Plugs.RateLimit, bucket: :write, limit: 600, window: 300_000
+    plug PesqueWeb.Plugs.RateLimit,
+      bucket: :write,
+      limit: 600,
+      window: 300_000,
+      scope: :address
+  end
+
+  pipeline :write_account_limits do
+    plug PesqueWeb.Plugs.RateLimit,
+      bucket: :write,
+      limit: 600,
+      window: 300_000,
+      scope: :account
   end
 
   # A proxied call is a read the entryway makes on the account's behalf, so it
@@ -237,7 +249,7 @@ defmodule PesqueWeb.Router do
   # the cheapest 64 MiB a token holder can spend. The window matches
   # :write_limits so the two write scopes read as one policy.
   scope "/xrpc", PesqueWeb.Xrpc do
-    pipe_through [:write_limits, :auth_account_management]
+    pipe_through [:write_limits, :auth_account_management, :write_account_limits]
 
     post "/com.atproto.server.requestAccountDelete", SessionController, :request_account_delete
     post "/com.atproto.server.deleteAccount", SessionController, :delete_account
@@ -249,13 +261,13 @@ defmodule PesqueWeb.Router do
   # the operations below can change keys and services, which is the whole
   # identity and nothing narrower.
   scope "/xrpc", PesqueWeb.Xrpc do
-    pipe_through [:write_limits, :auth_identity_handle]
+    pipe_through [:write_limits, :auth_identity_handle, :write_account_limits]
 
     post "/com.atproto.identity.updateHandle", IdentityController, :update_handle
   end
 
   scope "/xrpc", PesqueWeb.Xrpc do
-    pipe_through [:write_limits, :auth_identity_all]
+    pipe_through [:write_limits, :auth_identity_all, :write_account_limits]
 
     post "/com.atproto.identity.submitPlcOperation", IdentityController, :submit_plc_operation
 
@@ -274,7 +286,7 @@ defmodule PesqueWeb.Router do
   # Behind :admin as well as :auth_account_management, because on this server
   # it is also the operator's endpoint rather than an account's.
   scope "/xrpc", PesqueWeb.Xrpc do
-    pipe_through [:write_limits, :auth_account_management, :admin]
+    pipe_through [:write_limits, :auth_account_management, :write_account_limits, :admin]
 
     post "/com.atproto.server.createInviteCodes", SessionController, :create_invite_codes
   end
@@ -286,7 +298,7 @@ defmodule PesqueWeb.Router do
   # are refused on all three: an OAuth session is managed in the OAuth surface,
   # not here.
   scope "/xrpc", PesqueWeb.Xrpc do
-    pipe_through [:write_limits, :auth_full_session]
+    pipe_through [:write_limits, :auth_full_session, :write_account_limits]
 
     post "/com.atproto.server.createAppPassword", SessionController, :create_app_password
   end
@@ -298,7 +310,7 @@ defmodule PesqueWeb.Router do
   end
 
   scope "/xrpc", PesqueWeb.Xrpc do
-    pipe_through [:write_limits, :auth_app_password_management]
+    pipe_through [:write_limits, :auth_app_password_management, :write_account_limits]
 
     post "/com.atproto.server.revokeAppPassword", SessionController, :revoke_app_password
   end
@@ -334,37 +346,37 @@ defmodule PesqueWeb.Router do
   end
 
   scope "/xrpc", PesqueWeb.Xrpc do
-    pipe_through [:write_limits, :auth_repo_apply]
+    pipe_through [:write_limits, :auth_repo_apply, :write_account_limits]
 
     post "/com.atproto.repo.applyWrites", RepoController, :apply_writes
   end
 
   scope "/xrpc", PesqueWeb.Xrpc do
-    pipe_through [:write_limits, :auth_repo_create]
+    pipe_through [:write_limits, :auth_repo_create, :write_account_limits]
 
     post "/com.atproto.repo.createRecord", RepoController, :create_record
   end
 
   scope "/xrpc", PesqueWeb.Xrpc do
-    pipe_through [:write_limits, :auth_repo_upsert]
+    pipe_through [:write_limits, :auth_repo_upsert, :write_account_limits]
 
     post "/com.atproto.repo.putRecord", RepoController, :put_record
   end
 
   scope "/xrpc", PesqueWeb.Xrpc do
-    pipe_through [:write_limits, :auth_repo_delete]
+    pipe_through [:write_limits, :auth_repo_delete, :write_account_limits]
 
     post "/com.atproto.repo.deleteRecord", RepoController, :delete_record
   end
 
   scope "/xrpc", PesqueWeb.Xrpc do
-    pipe_through [:write_limits, :auth_blob]
+    pipe_through [:write_limits, :auth_blob, :write_account_limits]
 
     post "/com.atproto.repo.uploadBlob", RepoController, :upload_blob
   end
 
   scope "/xrpc", PesqueWeb.Xrpc do
-    pipe_through [:write_limits, :auth_import_repo]
+    pipe_through [:write_limits, :auth_import_repo, :write_account_limits]
 
     post "/com.atproto.repo.importRepo", RepoController, :import_repo
   end
@@ -409,7 +421,7 @@ defmodule PesqueWeb.Router do
   end
 
   scope "/xrpc", PesqueWeb.Xrpc do
-    pipe_through [:write_limits, :auth_preferences_put]
+    pipe_through [:write_limits, :auth_preferences_put, :write_account_limits]
 
     post "/app.bsky.actor.putPreferences", PreferencesController, :put_preferences
   end

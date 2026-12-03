@@ -66,7 +66,8 @@ defmodule PesqueWeb.Plugs.RateLimit do
   @doc """
   Options: `:bucket` names the limit class, `:limit` and `:window` size it.
   A zero-arity function can be used for `:limit` when its value must be read
-  at request time.
+  at request time. `:scope` can count both keys (the default), only the
+  client address, or only the account.
 
   `:window` is in milliseconds and defaults to an hour, which is what the
   spec's limits are written against.
@@ -75,17 +76,18 @@ defmodule PesqueWeb.Plugs.RateLimit do
     %{
       bucket: Keyword.fetch!(opts, :bucket),
       limit: Keyword.fetch!(opts, :limit),
-      window: Keyword.get(opts, :window, 3_600_000)
+      window: Keyword.get(opts, :window, 3_600_000),
+      scope: Keyword.get(opts, :scope, :both)
     }
   end
 
-  def call(conn, %{bucket: bucket, limit: configured_limit, window: window}) do
+  def call(conn, %{bucket: bucket, limit: configured_limit, window: window, scope: scope}) do
     limit = if is_function(configured_limit, 0), do: configured_limit.(), else: configured_limit
 
     # Counted once and then read, rather than counted per key and counted
     # again to build the headers: a passing request that incremented its
     # counter twice would spend the caller's budget at half the advertised rate.
-    results = Enum.map(keys(conn, bucket), &RateLimit.hit(&1, limit, window))
+    results = Enum.map(keys(conn, bucket, scope), &RateLimit.hit(&1, limit, window))
 
     case Enum.find(results, &match?({:error, _retry}, &1)) do
       nil -> headers(conn, limit, window, spent(results))
@@ -93,19 +95,13 @@ defmodule PesqueWeb.Plugs.RateLimit do
     end
   end
 
-  defp keys(conn, bucket) do
+  defp keys(conn, bucket, scope) do
     address = {:address, bucket, client_address(conn)}
 
-    if bucket in @address_only_buckets do
-      [address]
-    else
-      case Map.get(conn.assigns, :did) do
-        nil ->
-          [address | account_keys(conn, bucket)]
-
-        did ->
-          [{:account, bucket, digest(did)}, address]
-      end
+    case scope do
+      :address -> [address]
+      :account -> account_keys(conn, bucket)
+      :both -> [address | account_keys(conn, bucket)]
     end
   end
 
@@ -116,18 +112,28 @@ defmodule PesqueWeb.Plugs.RateLimit do
   # x-forwarded-for lifted the limit entirely on endpoints that run argon2 and
   # claim a keypair.
   defp account_keys(conn, bucket) do
-    bucket
-    |> account_params()
-    |> Enum.flat_map(&account_key(conn, &1))
+    if bucket in @address_only_buckets do
+      []
+    else
+      case Map.get(conn.assigns, :did) do
+        nil ->
+          bucket
+          |> account_params()
+          |> Enum.flat_map(&account_key(conn, bucket, &1))
+
+        did ->
+          [{:account, bucket, :did, digest(did)}]
+      end
+    end
   end
 
   defp account_params(bucket), do: Map.get(@account_params, bucket, @default_account_params)
 
   # A param that is absent, not a string, or empty names nothing, and a key for
   # it would be shared by every caller that omits it.
-  defp account_key(conn, name) do
+  defp account_key(conn, bucket, name) do
     case Map.get(conn.params, name) do
-      value when is_binary(value) and value != "" -> [{:account, name, digest(value)}]
+      value when is_binary(value) and value != "" -> [{:account, bucket, name, digest(value)}]
       _ -> []
     end
   end
@@ -135,29 +141,38 @@ defmodule PesqueWeb.Plugs.RateLimit do
   # Bounded because x-forwarded-for is the client's to write, and a header can
   # carry ten kilobytes. Sliced rather than hashed because an address is short
   # enough that no two real ones can share a prefix this long, so slicing cannot
-  # merge two callers into one budget, and it is the cheaper of the two.
+  # merge two callers into one budget, and it is the cheaper of the two. With
+  # one reverse proxy hop, the rightmost non-empty entry is the address the
+  # proxy observed; entries to its left can be client-supplied.
   @doc false
   def client_address(conn) do
     case get_req_header(conn, "x-forwarded-for") do
-      [forwarded | _] ->
-        forwarded
-        |> String.split(",")
-        |> List.first()
-        |> String.trim()
-        |> String.slice(0, @max_address_length)
-
       [] ->
-        conn.remote_ip |> :inet.ntoa() |> to_string()
+        remote_address(conn)
+
+      forwarded ->
+        forwarded
+        |> Enum.flat_map(&String.split(&1, ","))
+        |> Enum.map(&String.trim/1)
+        |> Enum.reject(&(&1 == ""))
+        |> List.last()
+        |> case do
+          nil -> remote_address(conn)
+          address -> String.slice(address, 0, @max_address_length)
+        end
     end
   end
+
+  defp remote_address(conn), do: conn.remote_ip |> :inet.ntoa() |> to_string()
 
   # Hashed, not sliced, and that is the whole point of the account key. A
   # sliced key would make alice@example.com and alice@example.comXXXX... one
   # budget, so a caller who knows a handle can spend someone else's allowance;
   # a hash has no such collisions to aim at. Slicing first keeps the hash
   # input bounded, since hashing a megabyte on the request path is 341us of
-  # attacker-chosen CPU versus 239us for a sliced one. The name is kept beside
-  # the digest so identifier, handle and inviteCode stay separate budgets.
+  # attacker-chosen CPU versus 239us for a sliced one. The bucket and name are
+  # kept beside the digest so identifier, handle and inviteCode stay separate
+  # budgets, and account classes do not share counters.
   defp digest(value) do
     value
     |> String.slice(0, @max_account_length)
@@ -177,9 +192,17 @@ defmodule PesqueWeb.Plugs.RateLimit do
   end
 
   defp headers(conn, limit, window, count) do
+    remaining = max(limit - count, 0)
+
+    remaining =
+      case get_resp_header(conn, "ratelimit-remaining") do
+        [previous | _] -> min(remaining, String.to_integer(previous))
+        [] -> remaining
+      end
+
     conn
     |> put_resp_header("ratelimit-limit", Integer.to_string(limit))
-    |> put_resp_header("ratelimit-remaining", Integer.to_string(max(limit - count, 0)))
+    |> put_resp_header("ratelimit-remaining", Integer.to_string(remaining))
     |> put_resp_header("ratelimit-reset", Integer.to_string(seconds_until_reset(window)))
   end
 

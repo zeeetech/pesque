@@ -10,6 +10,12 @@ defmodule Pesque.RateLimitTest do
   @limits Plug.init(bucket: :test, limit: 2, window: 60_000)
   @session_limits Plug.init(bucket: :session, limit: 2, window: 60_000)
   @read_limits Plug.init(bucket: :read, limit: 2, window: 60_000)
+  @write_account_limits Plug.init(
+                          bucket: :write,
+                          limit: 1,
+                          window: 60_000,
+                          scope: :account
+                        )
   @firehose_limits Plug.init(
                      bucket: :firehose,
                      limit: &Pesque.firehose_connection_rate_limit/0,
@@ -86,6 +92,21 @@ defmodule Pesque.RateLimitTest do
     refute call("203.0.113.10", forwarded: "198.51.100.2").halted
   end
 
+  test "the rightmost forwarded address is used instead of the spoofable leftmost one" do
+    refute call("unused", forwarded: "1.2.3.4, 203.0.113.9").halted
+    refute call("unused", forwarded: "1.2.3.5, 203.0.113.9").halted
+    assert call("unused", forwarded: "1.2.3.6, 203.0.113.9").halted
+  end
+
+  test "empty forwarded entries fall back to the socket address" do
+    conn =
+      conn(:get, "/")
+      |> Map.put(:remote_ip, {192, 0, 2, 7})
+      |> put_req_header("x-forwarded-for", " , ")
+
+    assert Plug.client_address(conn) == "192.0.2.7"
+  end
+
   # The spec counts both, and they are counted in one pass: a limit met by the
   # account refuses even when the address has budget left.
   test "an account and an address are two keys, not one" do
@@ -153,6 +174,42 @@ defmodule Pesque.RateLimitTest do
     assert read_call("203.0.113.36", params).halted
   end
 
+  test "public getRecord reads of a DID do not consume its write account bucket" do
+    did = "did:plc:" <> Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
+
+    refute read_call("203.0.113.37", %{"repo" => did}).halted
+    refute read_call("203.0.113.38", %{"repo" => did}).halted
+
+    write_conn =
+      request("203.0.113.39", did: did)
+      |> Plug.call(@write_account_limits)
+
+    refute write_conn.halted
+
+    keys = for {{key, _window}, _count, _window_ms} <- :ets.tab2list(@table), do: key
+    digest = digest_for_test(did)
+
+    assert {:account, :read, "repo", digest} in keys
+    assert {:account, :write, :did, digest} in keys
+  end
+
+  test "split address and account checks keep the tighter remaining count" do
+    address_limits = Plug.init(bucket: :split_limit, limit: 2, scope: :address)
+    account_limits = Plug.init(bucket: :split_limit, limit: 2, scope: :account)
+    did = "did:plc:" <> Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
+
+    request("203.0.113.40", did: did) |> Plug.call(address_limits)
+
+    address_conn =
+      request("203.0.113.40", did: did)
+      |> Plug.call(address_limits)
+
+    assert get_resp_header(address_conn, "ratelimit-remaining") == ["0"]
+
+    account_conn = Plug.call(address_conn, account_limits)
+    assert get_resp_header(account_conn, "ratelimit-remaining") == ["0"]
+  end
+
   test "five firehose attempts pass and the sixth is a 429 with rate limit headers" do
     address = "firehose-" <> Base.encode16(:crypto.strong_rand_bytes(8))
 
@@ -210,7 +267,17 @@ defmodule Pesque.RateLimitTest do
              Phoenix.Router.route_info(
                PesqueWeb.Router,
                "GET",
-               "/xrpc/com.atproto.sync.getLatestCommit",
+               "/xrpc/com.atproto.repo.getRecord",
+               "localhost"
+             )
+  end
+
+  test "write routes apply the IP bucket before auth and the account bucket after auth" do
+    assert %{pipe_through: [:write_limits, :auth_repo_create, :write_account_limits]} =
+             Phoenix.Router.route_info(
+               PesqueWeb.Router,
+               "POST",
+               "/xrpc/com.atproto.repo.createRecord",
                "localhost"
              )
   end
@@ -317,4 +384,11 @@ defmodule Pesque.RateLimitTest do
   end
 
   defp unique, do: {__MODULE__, System.unique_integer([:positive])}
+
+  defp digest_for_test(value) do
+    value
+    |> String.slice(0, 320)
+    |> then(&:crypto.hash(:sha256, &1))
+    |> binary_part(0, 16)
+  end
 end

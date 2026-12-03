@@ -71,9 +71,9 @@ defmodule Pesque.RateLimit do
   def hit(key, limit, window_ms) when is_integer(limit) and is_integer(window_ms) do
     now = System.monotonic_time(:millisecond)
     window = Integer.floor_div(now, window_ms)
-    key = {key, window}
+    bucket_key = {key, window}
 
-    count = :ets.update_counter(@table, key, {2, 1}, {{key, window}, 0, window_ms})
+    count = :ets.update_counter(@table, bucket_key, {2, 1}, {bucket_key, 0, window_ms})
 
     if count > limit do
       # Integer.mod/2, not rem/2. The monotonic clock is negative before the
