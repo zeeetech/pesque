@@ -1,6 +1,25 @@
 defmodule PesqueWeb.Xrpc.RepoController do
   use Phoenix.Controller, formats: [:json]
 
+  plug PesqueWeb.Plugs.Auth, [require: :session] when action in [:list_missing_blobs]
+  plug PesqueWeb.Plugs.Auth, [require: {:repo, :apply}] when action in [:apply_writes]
+  plug PesqueWeb.Plugs.Auth, [require: {:repo, :create}] when action in [:create_record]
+  plug PesqueWeb.Plugs.Auth, [require: {:repo, :upsert}] when action in [:put_record]
+  plug PesqueWeb.Plugs.Auth, [require: {:repo, :delete}] when action in [:delete_record]
+  plug PesqueWeb.Plugs.Auth, [require: :blob] when action in [:upload_blob]
+  plug PesqueWeb.Plugs.Auth, [require: :import_repo] when action in [:import_repo]
+
+  plug PesqueWeb.Plugs.RateLimit,
+       [bucket: :write, limit: 600, window: 300_000, scope: :account]
+       when action in [
+              :apply_writes,
+              :create_record,
+              :put_record,
+              :delete_record,
+              :upload_blob,
+              :import_repo
+            ]
+
   require Logger
 
   alias Pesque.Accounts

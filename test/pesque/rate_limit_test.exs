@@ -272,14 +272,29 @@ defmodule Pesque.RateLimitTest do
              )
   end
 
-  test "write routes apply the IP bucket before auth and the account bucket after auth" do
-    assert %{pipe_through: [:write_limits, :auth_repo_create, :write_account_limits]} =
+  test "write routes apply the IP bucket in router and auth before the account bucket in the controller" do
+    assert %{
+             pipe_through: [:write_limits],
+             plug: PesqueWeb.Xrpc.RepoController,
+             plug_opts: :create_record
+           } =
              Phoenix.Router.route_info(
                PesqueWeb.Router,
                "POST",
                "/xrpc/com.atproto.repo.createRecord",
                "localhost"
              )
+
+    # An unauthenticated write reaches Auth (401) before the post-auth account
+    # rate limit, so it does not consume the account's write budget.
+    conn =
+      Phoenix.ConnTest.build_conn(:post, "/xrpc/com.atproto.repo.createRecord", %{
+        "repo" => "did:plc:unauth-write-check"
+      })
+      |> Elixir.Plug.Conn.put_req_header("x-forwarded-for", "203.0.113.199")
+      |> PesqueWeb.Router.call(PesqueWeb.Router.init([]))
+
+    assert conn.status == 401
   end
 
   # Each param is its own budget, so naming the account a different way does not

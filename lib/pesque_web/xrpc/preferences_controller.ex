@@ -9,6 +9,13 @@ defmodule PesqueWeb.Xrpc.PreferencesController do
 
   use Phoenix.Controller, formats: [:json]
 
+  plug PesqueWeb.Plugs.Auth, [require: {:preferences, :get}] when action in [:get_preferences]
+  plug PesqueWeb.Plugs.Auth, [require: {:preferences, :put}] when action in [:put_preferences]
+
+  plug PesqueWeb.Plugs.RateLimit,
+       [bucket: :write, limit: 600, window: 300_000, scope: :account]
+       when action in [:put_preferences]
+
   alias Pesque.Preferences
   alias PesqueWeb.Xrpc
 

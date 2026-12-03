@@ -10,6 +10,8 @@ defmodule PesqueWeb.Xrpc.ProxyController do
 
   use Phoenix.Controller, formats: [:json]
 
+  plug PesqueWeb.Plugs.Auth, [require: :proxy] when action in [:forward]
+
   alias Pesque.Entryway
   alias Pesque.Entryway.{Call, Response}
   alias PesqueWeb.Xrpc

@@ -3,6 +3,30 @@ defmodule PesqueWeb.Xrpc.IdentityController do
 
   use Phoenix.Controller, formats: [:json]
 
+  plug PesqueWeb.Plugs.Auth,
+       [require: {:identity, :handle}]
+       when action in [
+              :get_recommended_did_credentials,
+              :update_handle
+            ]
+
+  plug PesqueWeb.Plugs.Auth,
+       [require: {:identity, :all}]
+       when action in [
+              :submit_plc_operation,
+              :request_plc_operation_signature,
+              :sign_plc_operation
+            ]
+
+  plug PesqueWeb.Plugs.RateLimit,
+       [bucket: :write, limit: 600, window: 300_000, scope: :account]
+       when action in [
+              :update_handle,
+              :submit_plc_operation,
+              :request_plc_operation_signature,
+              :sign_plc_operation
+            ]
+
   alias Pesque.Accounts
   alias Pesque.Plc
   alias PesqueWeb.Xrpc
