@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.17.0](https://github.com/zeeetech/pesque/compare/pesque-v1.16.0...pesque-v1.17.0) (2026-12-03)
+
+
+### Features
+
+* **control:** add local unix socket bridge for live-node cli commands ([a405fb7](https://github.com/zeeetech/pesque/commit/a405fb7e2c34f67450fd5813c0dd71811f2b19ec))
+* **repo:** support swapCommit and swapRecord on single-record writes ([88233a4](https://github.com/zeeetech/pesque/commit/88233a4f97ab176530d64ccb8b87c361e1109198))
+
+
+### Bug Fixes
+
+* **commit:** set v3 commit prev field to nil ([5ec9f30](https://github.com/zeeetech/pesque/commit/5ec9f30706917d154365e86c6574b49c06eadd4a))
+* **oauth:** enforce confidential client auth, session binding, and jti replay cache ([62704c2](https://github.com/zeeetech/pesque/commit/62704c202e851c2191646278b1fe43cbb7706b4f))
+* **proxy:** preserve accept header and forward binary post bodies ([3a118f9](https://github.com/zeeetech/pesque/commit/3a118f9da74bcff7c8949763aa4ad1c324adebf6))
+* **rate-limit:** scope account keys by bucket and use rightmost proxy ip ([fe58670](https://github.com/zeeetech/pesque/commit/fe586700fab5cd7b81d7e2dcd7f39088d8a93f97))
+
 ## [1.16.0](https://github.com/zeeetech/pesque/compare/pesque-v1.15.8...pesque-v1.16.0) (2026-11-26)
 
 
