@@ -98,6 +98,27 @@ defmodule Pesque.CommitTest do
     assert root == prepared.root_cid
   end
 
+  test "v3 commits carry prev null while frames retain previous repo state" do
+    previous = state(%{"com.example.record/a" => value(1)})
+    previous = %{previous | rev: "previous-rev", commit_cid: value(2)}
+
+    change = change("com.example.record/b", 3)
+    assert {:ok, prepared} = Commit.commit(previous, [change])
+
+    commit_bytes = Map.fetch!(prepared.all_blocks, prepared.commit_cid)
+    commit = CBOR.decode!(commit_bytes)
+
+    assert Map.has_key?(commit, "prev")
+    assert commit["prev"] == nil
+
+    assert {:ok, {1, frame}} = Commit.frame(prepared, 1, [change])
+    {_header, rest} = CBOR.decode(frame)
+    {body, ""} = CBOR.decode(rest)
+
+    assert body["since"] == "previous-rev"
+    assert body["prevData"] == previous.root_cid
+  end
+
   test "put against an overlay tombstone encodes a create" do
     key = "app.bsky.feed.post/tombstone"
 

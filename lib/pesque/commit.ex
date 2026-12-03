@@ -75,9 +75,8 @@ defmodule Pesque.Commit do
   everything the transaction and the frame need: root and commit CIDs, every
   block the commit creates, and the result map.
 
-  `commit_cid` is the head this commit follows, which becomes its `prev`. It
-  is nil for the genesis commit, and the commit object carries `prev: null`
-  then, since the schema requires the field to be present.
+  The v3 signed commit object always carries `prev: null`. The previous commit
+  revision and MST root remain in the prepared result for the firehose frame.
   """
   def commit(state, changes, entries_source \\ nil)
 
@@ -88,7 +87,6 @@ defmodule Pesque.Commit do
           priv: priv,
           rev: prev_rev,
           tid_int: tid_int,
-          commit_cid: prev_commit,
           root_cid: prev_root
         } = state,
         changes,
@@ -102,7 +100,7 @@ defmodule Pesque.Commit do
         "version" => 3,
         "data" => root_cid,
         "rev" => rev,
-        "prev" => prev_commit
+        "prev" => nil
       }
 
       sig = Secp256k1.sign(priv, CBOR.encode(unsigned))

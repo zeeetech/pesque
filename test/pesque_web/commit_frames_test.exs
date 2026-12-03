@@ -42,7 +42,7 @@ defmodule PesqueWeb.CommitFramesTest do
     {:ok, _} = write(ctx, "2", "second")
 
     refute first == genesis
-    assert CID.to_string(commit(ctx.alice.did)["prev"]) == first
+    assert commit(ctx.alice.did)["prev"] == nil
     assert head(ctx.alice.did) != first
   end
 
@@ -51,7 +51,6 @@ defmodule PesqueWeb.CommitFramesTest do
   # does, or the chain breaks at every deploy.
   test "prev survives a repo restart", ctx do
     {:ok, _} = write(ctx, "1", "first")
-    before = head(ctx.alice.did)
     entries = RepoServer.entries(ctx.pid)
 
     stopped = await_stopped(ctx.pid, ctx.alice.did)
@@ -62,7 +61,7 @@ defmodule PesqueWeb.CommitFramesTest do
     assert RepoServer.entries(pid) == entries
     assert {:ok, _} = RepoServer.create_record(pid, collection(), "2", post_record("second"))
 
-    assert CID.to_string(commit(ctx.alice.did)["prev"]) == before
+    assert commit(ctx.alice.did)["prev"] == nil
   end
 
   test "generated rkeys are checked against database rows after restart", ctx do
@@ -234,7 +233,7 @@ defmodule PesqueWeb.CommitFramesTest do
 
     object = commit(ctx.alice.did)
 
-    refute is_nil(object["prev"])
+    assert is_nil(object["prev"])
     assert verifies?(ctx.alice, object)
 
     without_prev = object |> Map.delete("prev") |> Map.delete("sig") |> CBOR.encode()
