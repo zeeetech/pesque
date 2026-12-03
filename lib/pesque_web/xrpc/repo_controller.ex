@@ -8,7 +8,6 @@ defmodule PesqueWeb.Xrpc.RepoController do
   alias Pesque.Blob
   alias Pesque.Car
   alias Pesque.CBOR
-  alias Pesque.CID
   alias Pesque.Lexicon
   alias Pesque.Record
   alias Pesque.RepoImport
@@ -29,8 +28,11 @@ defmodule PesqueWeb.Xrpc.RepoController do
   def delete_record(conn, params) do
     with {:ok, _did} <- with_owned_repo(conn, params),
          :ok <- require_params(params, ["collection", "rkey"]),
+         :ok <- validate_swap_params(params, ["swapCommit", "swapRecord"]),
          {:ok, pid} <- Pesque.RepoSupervisor.ensure_started(conn.assigns.did) do
-      case Pesque.RepoServer.delete_record(pid, params["collection"], params["rkey"]) do
+      opts = [swap_commit: params["swapCommit"]] |> maybe_add_swap_record(params)
+
+      case Pesque.RepoServer.delete_record(pid, params["collection"], params["rkey"], opts) do
         {:ok, result} ->
           json(conn, %{"commit" => result["commit"]})
 
@@ -108,9 +110,16 @@ defmodule PesqueWeb.Xrpc.RepoController do
              if(action == :put, do: ["collection", "rkey"], else: ["collection"])
            ),
          :ok <- if(action == :put, do: require_nonempty_param(params, "rkey"), else: :ok),
+         :ok <-
+           validate_swap_params(
+             params,
+             if(action == :put, do: ["swapCommit", "swapRecord"], else: ["swapCommit"])
+           ),
          :ok <- require_record(params["record"]),
          {:ok, pid} <- Pesque.RepoSupervisor.ensure_started(conn.assigns.did) do
       validate = validate?(params)
+      opts = [validate: validate, swap_commit: params["swapCommit"]]
+      opts = if action == :put, do: maybe_add_swap_record(opts, params), else: opts
 
       result =
         case action do
@@ -120,7 +129,7 @@ defmodule PesqueWeb.Xrpc.RepoController do
               params["collection"],
               params["rkey"],
               params["record"],
-              validate: validate
+              opts
             )
 
           :put ->
@@ -129,7 +138,7 @@ defmodule PesqueWeb.Xrpc.RepoController do
               params["collection"],
               params["rkey"],
               params["record"],
-              validate: validate
+              opts
             )
         end
 
@@ -368,24 +377,8 @@ defmodule PesqueWeb.Xrpc.RepoController do
   # descends maps and lists and stops at anything else, because a blob ref can
   # sit under an array or a union like any other value.
   defp record_blob_cids(data) do
-    data |> CBOR.decode!() |> blob_cids([])
-  rescue
-    _ -> []
+    Blob.refs_in_record(data)
   end
-
-  defp blob_cids(%{"$type" => "blob", "ref" => %CID{} = cid}, acc),
-    do: [CID.to_string(cid) | acc]
-
-  defp blob_cids(%CBOR.Bytes{}, acc), do: acc
-  defp blob_cids(%CID{}, acc), do: acc
-
-  defp blob_cids(map, acc) when is_map(map),
-    do: Enum.reduce(map, acc, fn {_key, value}, acc -> blob_cids(value, acc) end)
-
-  defp blob_cids(list, acc) when is_list(list),
-    do: Enum.reduce(list, acc, &blob_cids/2)
-
-  defp blob_cids(_other, acc), do: acc
 
   # reads (public)
 
@@ -571,11 +564,40 @@ defmodule PesqueWeb.Xrpc.RepoController do
   defp require_record(record) when is_map(record), do: :ok
   defp require_record(_), do: {:error, :missing_params}
 
+  defp validate_swap_params(params, keys) do
+    Enum.reduce_while(keys, :ok, fn key, :ok ->
+      case Map.fetch(params, key) do
+        :error -> {:cont, :ok}
+        {:ok, nil} -> {:cont, :ok}
+        {:ok, value} when is_binary(value) -> {:cont, :ok}
+        {:ok, _value} -> {:halt, {:error, :invalid_swap_param}}
+      end
+    end)
+  end
+
+  # Map.has_key? distinguishes an omitted swapRecord from JSON null. On
+  # putRecord, null means the key must still be absent, so it must reach the
+  # RepoServer as an explicit keyword option.
+  defp maybe_add_swap_record(opts, params) do
+    if Map.has_key?(params, "swapRecord"),
+      do: Keyword.put(opts, :swap_record, params["swapRecord"]),
+      else: opts
+  end
+
   defp require_writes(writes) when is_list(writes), do: {:ok, writes}
   defp require_writes(_writes), do: {:error, :missing_params}
 
   defp write_error(conn, :missing_params),
     do: Xrpc.error(conn, 400, "InvalidRequest", "missing required params")
+
+  defp write_error(conn, :invalid_swap_param),
+    do:
+      Xrpc.error(
+        conn,
+        400,
+        "InvalidRequest",
+        "swapCommit and swapRecord must be CID strings or null"
+      )
 
   # One write of a batch failed and none of them landed, so the answer names
   # which one rather than reporting a bare reason a client would have to match

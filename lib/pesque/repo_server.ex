@@ -23,13 +23,14 @@ defmodule Pesque.RepoServer do
   @nsid_regex ~r/^[a-zA-Z]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/
   @rkey_regex ~r/^[a-zA-Z0-9._~:-]{1,512}$/
 
-  # Genesis retry pacing. A commit that rolls back because the database was
-  # busy at boot clears in milliseconds, so the retry is short: the account is
-  # headless for a fifth of a second rather than forever. The number is here
-  # rather than in a config file because a genesis that keeps failing is a
-  # broken database, not a deployment knob, and the process has to keep serving
-  # an already-genesied repo while it waits.
+  @idle_timeout :timer.minutes(15)
+
+  # A busy database often clears in milliseconds, so genesis starts with a
+  # short retry. Repeated failures back off exponentially and stop after a
+  # bounded number of attempts instead of retrying forever.
   @genesis_retry_interval 200
+  @genesis_retry_max_interval 30_000
+  @genesis_max_attempts 8
 
   defstruct [
     :did,
@@ -38,9 +39,37 @@ defmodule Pesque.RepoServer do
     :commit_cid,
     :root_cid,
     :fetch,
+    idle_timeout: @idle_timeout,
+    genesis_attempt: 0,
     tid_int: 0,
     rev: nil
   ]
+
+  def child_spec({did, _opts} = arg) do
+    %{
+      id: {__MODULE__, did},
+      start: {__MODULE__, :start_link, [arg]},
+      restart: :transient,
+      type: :worker
+    }
+  end
+
+  def child_spec(did) do
+    %{
+      id: {__MODULE__, did},
+      start: {__MODULE__, :start_link, [did]},
+      restart: :transient,
+      type: :worker
+    }
+  end
+
+  def start_link({did, opts}) do
+    GenServer.start_link(
+      __MODULE__,
+      {did, opts},
+      name: {:via, Registry, {Pesque.RepoRegistry, did}}
+    )
+  end
 
   def start_link(did) do
     GenServer.start_link(__MODULE__, did, name: {:via, Registry, {Pesque.RepoRegistry, did}})
@@ -52,8 +81,8 @@ defmodule Pesque.RepoServer do
   def put_record(pid, collection, rkey, record, opts \\ []),
     do: GenServer.call(pid, {:write, :put, collection, rkey, record, opts}, 15_000)
 
-  def delete_record(pid, collection, rkey),
-    do: GenServer.call(pid, {:delete, collection, rkey}, 15_000)
+  def delete_record(pid, collection, rkey, opts \\ []),
+    do: GenServer.call(pid, {:delete, collection, rkey, opts}, 15_000)
 
   @doc """
   Applies a batch of writes as one commit, or none of them.
@@ -88,7 +117,13 @@ defmodule Pesque.RepoServer do
   end
 
   @impl true
-  def init(did) do
+  def init({did, opts}) when is_list(opts) do
+    init_state(did, Keyword.get(opts, :idle_timeout, @idle_timeout))
+  end
+
+  def init(did), do: init_state(did, @idle_timeout)
+
+  defp init_state(did, idle_timeout) do
     case Keys.ensure(did) do
       {:ok, key} ->
         {:ok,
@@ -97,13 +132,14 @@ defmodule Pesque.RepoServer do
            clock_id: :rand.uniform(1024) - 1,
            priv: key.priv,
            # The head comes from meta, not from a process that may have died:
-           # a commit written before a restart still has to chain from it, and
-           # the commit object it writes names it in prev.
+           # a commit written before a restart still has to be the head used
+           # for optimistic concurrency and firehose history.
            commit_cid: cid_meta("commit:" <> did),
            root_cid: cid_meta("root:" <> did),
            fetch: RepoStore.block_fetcher(did),
            tid_int: int_meta("tid_int:" <> did, 0),
-           rev: RepoStore.get_meta("rev:" <> did)
+           rev: RepoStore.get_meta("rev:" <> did),
+           idle_timeout: idle_timeout
          }, {:continue, :genesis_if_needed}}
 
       {:error, reason} ->
@@ -132,10 +168,15 @@ defmodule Pesque.RepoServer do
   end
 
   @impl true
-  def handle_continue(:genesis_if_needed, state), do: {:noreply, genesis(state)}
+  def handle_continue(:genesis_if_needed, state), do: genesis(state)
 
   @impl true
-  def handle_info(:genesis_retry, state), do: {:noreply, genesis(state)}
+  def handle_info(:genesis_retry, state), do: genesis(state)
+
+  def handle_info(:timeout, state) do
+    Logger.debug("repo server stopped after idle timeout", did: state.did)
+    {:stop, :normal, state}
+  end
 
   # Genesis commit: a signed head over the empty tree, so the repo has a
   # valid, verifiable head before the first record exists.
@@ -144,37 +185,52 @@ defmodule Pesque.RepoServer do
   # retry that fires after the head exists harmless: the guard answers before
   # commit/2 is ever called.
   #
-  # A database that is permanently refusing writes is retried forever, at the
-  # fixed interval, rather than stopping this process. RepoSupervisor is a
-  # DynamicSupervisor on one_for_one at its defaults, intensity 3 in 5 seconds:
-  # a child that stops three times inside that window takes the supervisor
-  # down, and with it every other repo on the server. One repo whose database
-  # is refusing writes is a much smaller blast radius than all of them, so a
-  # bounded attempt count ending in {:stop, reason} is the worse of the two
-  # here, and silence is not an option at all. The repo stays a live process
-  # throughout, so it keeps answering reads and keeps accepting writes while
-  # genesis waits; a write would produce a head anyway, and the retry would
-  # then be a no-op.
-  defp genesis(%{rev: rev} = state) when not is_nil(rev), do: state
+  # A repo with a head needs no genesis attempt. The callback timeout is
+  # included so idle servers are released even when genesis was not needed.
+  defp genesis(%{rev: rev} = state) when not is_nil(rev),
+    do: {:noreply, state, state.idle_timeout}
 
   defp genesis(state) do
     {next_state, result} = commit(state, [])
 
     case result do
       {:ok, _prepared} ->
-        next_state
+        {:noreply, %{next_state | genesis_attempt: 0}, state.idle_timeout}
 
       {:error, reason} ->
-        # With no head, getLatestCommit and describeRepo have nothing to read,
-        # and no other path would retry genesis.
-        Logger.error("genesis commit rolled back, retrying",
-          did: state.did,
-          reason: inspect(reason),
-          retry_in_ms: @genesis_retry_interval
+        retry_genesis(state, reason)
+    end
+  end
+
+  defp retry_genesis(state, reason) do
+    attempt = state.genesis_attempt + 1
+
+    if attempt >= @genesis_max_attempts do
+      Logger.error("genesis commit failed after repeated attempts",
+        did: state.did,
+        attempts: attempt,
+        reason: inspect(reason)
+      )
+
+      # A shutdown reason leaves this transient child stopped until the next
+      # request lazily starts it again.
+      {:stop, {:shutdown, {:genesis_failed, reason}}, %{state | genesis_attempt: attempt}}
+    else
+      retry_in =
+        min(
+          @genesis_retry_interval * :erlang.bsl(1, attempt - 1),
+          @genesis_retry_max_interval
         )
 
-        Process.send_after(self(), :genesis_retry, @genesis_retry_interval)
-        state
+      Logger.error("genesis commit rolled back, retrying",
+        did: state.did,
+        reason: inspect(reason),
+        attempt: attempt,
+        retry_in_ms: retry_in
+      )
+
+      Process.send_after(self(), :genesis_retry, retry_in)
+      {:noreply, %{state | genesis_attempt: attempt}, state.idle_timeout}
     end
   end
 
@@ -186,7 +242,7 @@ defmodule Pesque.RepoServer do
         {:error, reason} -> {:error, reason}
       end
 
-    {:reply, reply, state}
+    with_idle_timeout({:reply, reply, state}, state)
   end
 
   # The single write is the batch of one: same validation, same encoding, same
@@ -195,37 +251,46 @@ defmodule Pesque.RepoServer do
   # upsert while a batch update is strict, and the two disagree on a key that is
   # not there.
   def handle_call({:write, action, collection, rkey, record, opts}, _from, state) do
-    case prepare_single(action, collection, rkey, record, opts, state) do
-      {:ok, next_state, changes} ->
+    response =
+      with :ok <- check_swap(state, Keyword.get(opts, :swap_commit)),
+           {:ok, next_state, changes} <-
+             prepare_single(action, collection, rkey, record, opts, state) do
         reply_commit(state, next_state, changes)
+      else
+        {:error, reason} ->
+          {:reply, {:error, reason}, state}
+      end
 
-      {:error, reason} ->
-        {:reply, {:error, reason}, state}
-    end
+    with_idle_timeout(response, state)
   end
 
-  def handle_call({:delete, collection, rkey}, _from, state) do
-    with :ok <- validate_collection(collection),
-         :ok <- validate_rkey_present(rkey),
-         {:ok, prev_cid} <- RepoStore.record_cid(state.did, collection, rkey) do
-      if prev_cid do
-        key = collection <> "/" <> rkey
+  def handle_call({:delete, collection, rkey, opts}, _from, state) do
+    response =
+      with :ok <- check_swap(state, Keyword.get(opts, :swap_commit)),
+           :ok <- validate_collection(collection),
+           :ok <- validate_rkey_present(rkey),
+           {:ok, prev_cid} <- RepoStore.record_cid(state.did, collection, rkey),
+           :ok <- check_delete_swap(prev_cid, Keyword.get(opts, :swap_record, :no_swap)) do
+        if prev_cid do
+          key = collection <> "/" <> rkey
 
-        change = %{
-          action: "delete",
-          key: key,
-          cid: nil,
-          data: nil,
-          prev_cid: prev_cid
-        }
+          change = %{
+            action: "delete",
+            key: key,
+            cid: nil,
+            data: nil,
+            prev_cid: prev_cid
+          }
 
-        reply_commit(state, state, [change])
+          reply_commit(state, state, [change])
+        else
+          {:reply, {:error, :record_not_found}, state}
+        end
       else
-        {:reply, {:error, :record_not_found}, state}
+        {:error, reason} -> {:reply, {:error, reason}, state}
       end
-    else
-      {:error, reason} -> {:reply, {:error, reason}, state}
-    end
+
+    with_idle_timeout(response, state)
   end
 
   # A batch is one commit or none. The writes are prepared against a running
@@ -237,13 +302,19 @@ defmodule Pesque.RepoServer do
   # through, because comparing it outside the process would compare against a
   # head that another write could move before this one committed.
   def handle_call({:apply_writes, writes, opts}, _from, state) do
-    with :ok <- check_swap(state, Keyword.get(opts, :swap_commit)),
-         {:ok, next_state, changes} <- prepare(writes, state, opts) do
-      reply_commit(state, next_state, changes)
-    else
-      {:error, reason} -> {:reply, {:error, reason}, state}
-    end
+    response =
+      with :ok <- check_swap(state, Keyword.get(opts, :swap_commit)),
+           {:ok, next_state, changes} <- prepare(writes, state, opts) do
+        reply_commit(state, next_state, changes)
+      else
+        {:error, reason} -> {:reply, {:error, reason}, state}
+      end
+
+    with_idle_timeout(response, state)
   end
+
+  defp with_idle_timeout({:reply, reply, next_state}, state),
+    do: {:reply, reply, next_state, state.idle_timeout}
 
   defp prepare_single(:create, collection, rkey, record, opts, state) do
     write = %{
@@ -259,7 +330,8 @@ defmodule Pesque.RepoServer do
   defp prepare_single(:put, collection, rkey, record, opts, state) do
     with :ok <- validate_collection(collection),
          {:ok, rkey, state} <- ensure_rkey(rkey, state),
-         {:ok, prev_cid} <- RepoStore.record_cid(state.did, collection, rkey) do
+         {:ok, prev_cid} <- RepoStore.record_cid(state.did, collection, rkey),
+         :ok <- check_record_swap(prev_cid, Keyword.get(opts, :swap_record, :no_swap)) do
       type =
         if prev_cid,
           do: "com.atproto.repo.applyWrites#update",
@@ -281,11 +353,40 @@ defmodule Pesque.RepoServer do
   # still seen as a mismatch.
   defp check_swap(_state, nil), do: :ok
 
-  defp check_swap(state, swap_commit) do
+  defp check_swap(state, %CID{} = swap_commit),
+    do: check_swap(state, CID.to_string(swap_commit))
+
+  defp check_swap(state, swap_commit) when is_binary(swap_commit) do
     head = RepoStore.get_meta("commit:" <> state.did)
 
     if head == swap_commit, do: :ok, else: {:error, :invalid_swap}
   end
+
+  defp check_swap(_state, _swap_commit), do: {:error, :invalid_swap}
+
+  # :no_swap and :none mean the caller did not ask for record-level
+  # concurrency control. nil is intentionally different on putRecord: it
+  # means the key must still be absent.
+  defp check_record_swap(_prev_cid, swap_record) when swap_record in [:no_swap, :none],
+    do: :ok
+
+  defp check_record_swap(nil, nil), do: :ok
+  defp check_record_swap(nil, _swap_record), do: {:error, :invalid_swap}
+  defp check_record_swap(_prev_cid, nil), do: {:error, :invalid_swap}
+
+  defp check_record_swap(prev_cid, %CID{} = swap_record),
+    do: check_record_swap(prev_cid, CID.to_string(swap_record))
+
+  defp check_record_swap(%CID{} = prev_cid, swap_record) when is_binary(swap_record) do
+    if CID.to_string(prev_cid) == swap_record, do: :ok, else: {:error, :invalid_swap}
+  end
+
+  defp check_record_swap(_prev_cid, _swap_record), do: {:error, :invalid_swap}
+
+  defp check_delete_swap(_prev_cid, swap_record) when swap_record in [nil, :no_swap, :none],
+    do: :ok
+
+  defp check_delete_swap(prev_cid, swap_record), do: check_record_swap(prev_cid, swap_record)
 
   # Answers the state the batch would leave behind and the changes that get it
   # there. Nothing here touches the database: a batch that fails halfway leaves
