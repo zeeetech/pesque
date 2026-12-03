@@ -117,5 +117,14 @@ defmodule Pesque.Entryway.Proxy do
   end
 
   defp put(headers, name, value), do: List.keystore(headers, name, 0, {name, value})
-  defp put_new(headers, name, value), do: List.keystore(headers, name, 0, {name, value})
+
+  defp put_new(headers, name, value) do
+    if Enum.any?(headers, fn {header_name, _header_value} ->
+         String.downcase(header_name) == name
+       end) do
+      headers
+    else
+      [{name, value} | headers]
+    end
+  end
 end

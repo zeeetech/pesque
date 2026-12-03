@@ -140,6 +140,15 @@ defmodule Pesque.Entryway.ProxyTest do
       refute has_header?(outbound, "atproto-proxy")
     end
 
+    test "preserves the caller's accept header case-insensitively" do
+      outbound = outbound(%{headers: [{"AcCePt", "application/vnd.example+json"}]})
+
+      assert [{"AcCePt", "application/vnd.example+json"}] =
+               Enum.filter(outbound.headers, fn {name, _value} ->
+                 String.downcase(name) == "accept"
+               end)
+    end
+
     test "a POST carries its body" do
       outbound = outbound(%{method: :post, body: ~s({"x":1})})
 

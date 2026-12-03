@@ -20,27 +20,44 @@ defmodule PesqueWeb.Xrpc.ProxyController do
   @forwarded_headers ~w(content-type content-encoding cache-control www-authenticate)
 
   def forward(conn, _params) do
-    call = call(conn)
-
-    case call do
-      %Call{method: :unsupported} ->
+    case call(conn) do
+      {:ok, %Call{method: :unsupported}, conn} ->
         Xrpc.error(conn, 400, "InvalidRequest", "XRPC uses GET or POST")
 
-      %Call{} ->
+      {:ok, %Call{} = call, conn} ->
         case Entryway.forward(call, conn.assigns.did) do
           {:ok, %Response{} = response} -> respond(conn, response)
           {:error, reason} -> Xrpc.error(conn, reason)
         end
+
+      {:error, {status, name, message}, conn} ->
+        Xrpc.error(conn, status, name, message)
     end
   end
 
   defp call(conn) do
+    request_method = method(conn.method)
+
+    if request_method == :unsupported do
+      {:ok, build_call(conn, request_method, nil), conn}
+    else
+      case body(conn) do
+        {:ok, request_body, conn} ->
+          {:ok, build_call(conn, request_method, request_body), conn}
+
+        {:error, reason, conn} ->
+          {:error, reason, conn}
+      end
+    end
+  end
+
+  defp build_call(conn, request_method, request_body) do
     %Call{
-      method: method(conn.method),
+      method: request_method,
       nsid: String.replace_prefix(conn.request_path, "/xrpc/", ""),
       proxy: List.first(get_req_header(conn, "atproto-proxy")),
       query: conn.query_string,
-      body: body(conn),
+      body: request_body,
       headers: conn.req_headers
     }
   end
@@ -49,17 +66,38 @@ defmodule PesqueWeb.Xrpc.ProxyController do
   defp method("POST"), do: :post
   defp method(_other), do: :unsupported
 
-  # The body is re-encoded from the parsed params rather than forwarded byte
-  # for byte: the parser already consumed it, and the target accepts JSON.
+  # JSON params have already been parsed, so re-encoding preserves the existing
+  # JSON forwarding behavior. Other POST bodies are passed through as bytes,
+  # which is required for blob and other binary XRPC payloads.
   defp body(%{method: "POST"} = conn) do
-    if json?(conn), do: JSON.encode!(conn.body_params), else: nil
+    if json?(conn) do
+      {:ok, JSON.encode!(conn.body_params), conn}
+    else
+      read_raw_body(conn)
+    end
   end
 
-  defp body(_conn), do: nil
+  defp body(conn), do: {:ok, nil, conn}
+
+  defp read_raw_body(conn) do
+    max_bytes = Pesque.proxy_response_limit()
+
+    case Plug.Conn.read_body(conn, length: max_bytes) do
+      {:ok, body, conn} ->
+        {:ok, body, conn}
+
+      {:more, _partial, conn} ->
+        {:error, {413, "PayloadTooLarge", "proxy request body is larger than #{max_bytes} bytes"},
+         conn}
+
+      {:error, reason} ->
+        {:error, {400, "InvalidRequest", "could not read the request body: #{reason}"}, conn}
+    end
+  end
 
   defp json?(conn) do
     case get_req_header(conn, "content-type") do
-      [value | _] -> String.contains?(value, "json")
+      [value | _] -> String.contains?(String.downcase(value), "json")
       [] -> false
     end
   end
