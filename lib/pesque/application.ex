@@ -27,12 +27,15 @@ defmodule Pesque.Application do
         Pesque.Repo,
         Pesque.RateLimit,
         Pesque.FirehoseConnections,
+        Pesque.OAuth.JtiCache,
+        Pesque.OAuth.Nonce,
         Pesque.OAuth.PermissionSets.Cache,
         {Registry, keys: :duplicate, name: Pesque.EventRegistry},
         Pesque.Events,
         {Registry, keys: :unique, name: Pesque.RepoRegistry},
         {Registry, keys: :unique, name: Pesque.Migrate.Registry},
         {Task.Supervisor, name: Pesque.Migrate.Supervisor},
+        {Task.Supervisor, name: Pesque.TaskSupervisor},
         Pesque.RepoSupervisor
       ]
 
@@ -40,7 +43,7 @@ defmodule Pesque.Application do
       if operator_boot? do
         children ++ endpoint()
       else
-        children ++ [Pesque.EventReaper] ++ endpoint()
+        children ++ [Pesque.EventReaper] ++ control_server() ++ endpoint()
       end
 
     with {:ok, pid} <-
@@ -71,11 +74,28 @@ defmodule Pesque.Application do
     if Application.get_env(:pesque, :serve, true), do: [PesqueWeb.Endpoint], else: []
   end
 
+  defp control_server do
+    if Application.get_env(:pesque, :serve, true) and
+         Application.get_env(:pesque, :control_socket, true) do
+      [Pesque.Control.Server]
+    else
+      []
+    end
+  end
+
   # A relay that is slow or down must not delay or fail this boot, so the crawl
-  # requests go out in a task nobody waits on.
+  # requests go out in a supervised task nobody waits on.
   defp announce_to_relays do
     if Pesque.crawlers() != [] do
-      Task.start(fn -> Pesque.Crawl.request_all() end)
+      case Task.Supervisor.start_child(Pesque.TaskSupervisor, fn ->
+             Pesque.Crawl.request_all()
+           end) do
+        {:ok, _pid} ->
+          :ok
+
+        {:error, reason} ->
+          Logger.warning("could not start relay announcement", reason: inspect(reason))
+      end
     end
 
     :ok

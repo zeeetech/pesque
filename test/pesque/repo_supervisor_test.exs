@@ -25,4 +25,20 @@ defmodule Pesque.RepoSupervisorTest do
     assert Process.alive?(fresh)
     assert is_map(RepoServer.entries(fresh))
   end
+
+  test "an idle repo stops normally and is started again on demand" do
+    user = insert_account("idle-supervisor", key: true)
+    assert RepoServer.child_spec({user.did, [idle_timeout: 50]}).restart == :transient
+
+    {:ok, pid} = RepoSupervisor.ensure_started(user.did, idle_timeout: 50)
+    ref = Process.monitor(pid)
+
+    assert is_map(RepoServer.entries(pid))
+    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}, 1_000
+
+    {:ok, fresh} = RepoSupervisor.ensure_started(user.did, idle_timeout: 50)
+    refute fresh == pid
+    assert Process.alive?(fresh)
+    assert {:ok, :stopped} = RepoServer.stop(user.did)
+  end
 end

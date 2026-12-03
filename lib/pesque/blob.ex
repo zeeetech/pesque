@@ -10,6 +10,7 @@ defmodule Pesque.Blob do
   """
 
   alias Pesque.CID
+  alias Pesque.CBOR
   alias Pesque.RepoStore
   alias Pesque.Storage
 
@@ -87,6 +88,51 @@ defmodule Pesque.Blob do
 
   @doc "Reads the bytes stored at a CID, or {:error, :enoent}."
   def read(did, %CID{} = cid), do: File.read(path(did, cid))
+
+  @doc """
+  Removes one blob file, treating an already-missing file as removed.
+
+  The row is the authority for reads, so callers remove the file before its
+  row. An unexpected filesystem error is returned and leaves the row intact.
+  """
+  def delete_file(did, %CID{} = cid) do
+    case File.rm(path(did, cid)) do
+      :ok -> :ok
+      {:error, :enoent} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc """
+  Blob CIDs referenced by one stored DAG-CBOR record.
+
+  References can be nested under maps and lists. Malformed stored bytes
+  produce no references, matching the read path's treatment of undecodable
+  records without letting maintenance crash on one corrupt row.
+  """
+  def refs_in_record(data) when is_binary(data) do
+    data
+    |> CBOR.decode!()
+    |> blob_refs([])
+  rescue
+    _ -> []
+  end
+
+  def refs_in_record(_data), do: []
+
+  defp blob_refs(%{"$type" => "blob", "ref" => %CID{} = cid}, acc),
+    do: [CID.to_string(cid) | acc]
+
+  defp blob_refs(%CBOR.Bytes{}, acc), do: acc
+  defp blob_refs(%CID{}, acc), do: acc
+
+  defp blob_refs(map, acc) when is_map(map),
+    do: Enum.reduce(map, acc, fn {_key, value}, acc -> blob_refs(value, acc) end)
+
+  defp blob_refs(list, acc) when is_list(list),
+    do: Enum.reduce(list, acc, &blob_refs/2)
+
+  defp blob_refs(_other, acc), do: acc
 
   @doc """
   Parses a CID and accepts it only if it can name a blob.

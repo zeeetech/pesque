@@ -5,7 +5,7 @@ defmodule Pesque.RepoSupervisor do
 
   # The Registry reaps a dead process's entry asynchronously from its DOWN,
   # so for a moment after a stop (or crash) the entry still names a pid that
-  # is gone. Both wait this long, in 1 ms steps, for the Registry to catch up.
+  # is gone. Wait for that process to terminate rather than polling the entry.
   @registry_grace_ms 2_000
 
   def start_link(_opts), do: DynamicSupervisor.start_link(__MODULE__, nil, name: __MODULE__)
@@ -20,39 +20,52 @@ defmodule Pesque.RepoSupervisor do
   pid is a Registry gap, waited out rather than handed to a caller whose
   next call would fail with `:noproc`.
   """
-  def ensure_started(did), do: ensure_started(did, deadline())
+  def ensure_started(did), do: ensure_started(did, [])
 
-  defp ensure_started(did, deadline) do
+  def ensure_started(did, opts) when is_list(opts), do: ensure_started(did, opts, deadline())
+
+  defp ensure_started(did, opts, deadline) do
     case Registry.lookup(Pesque.RepoRegistry, did) do
       [{pid, _value}] ->
-        if Process.alive?(pid), do: {:ok, pid}, else: await_registry(did, deadline)
+        if Process.alive?(pid), do: {:ok, pid}, else: await_registry(did, pid, opts, deadline)
 
       [] ->
-        start(did, deadline)
+        start(did, opts, deadline)
     end
   end
 
-  defp start(did, deadline) do
-    case DynamicSupervisor.start_child(__MODULE__, {Pesque.RepoServer, did}) do
+  defp start(did, opts, deadline) do
+    case DynamicSupervisor.start_child(__MODULE__, {Pesque.RepoServer, {did, opts}}) do
       {:ok, pid} ->
         {:ok, pid}
 
       # The via-registration collided with the stale entry, which still names
       # the dead pid; wait for the Registry to drop it, then try again.
       {:error, {:already_started, pid}} ->
-        if Process.alive?(pid), do: {:ok, pid}, else: await_registry(did, deadline)
+        if Process.alive?(pid), do: {:ok, pid}, else: await_registry(did, pid, opts, deadline)
 
       {:error, reason} ->
         {:error, reason}
     end
   end
 
-  defp await_registry(did, deadline) do
-    if System.monotonic_time(:millisecond) >= deadline do
+  defp await_registry(did, pid, opts, deadline) do
+    remaining = deadline - System.monotonic_time(:millisecond)
+
+    if remaining <= 0 do
       {:error, :unavailable}
     else
-      Process.sleep(1)
-      ensure_started(did, deadline)
+      ref = Process.monitor(pid)
+
+      receive do
+        {:DOWN, ^ref, :process, ^pid, _reason} ->
+          Process.demonitor(ref, [:flush])
+          ensure_started(did, opts, deadline)
+      after
+        remaining ->
+          Process.demonitor(ref, [:flush])
+          {:error, :unavailable}
+      end
     end
   end
 

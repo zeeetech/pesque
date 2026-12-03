@@ -3,10 +3,9 @@ defmodule Pesque.EventReaper do
   Periodic retention: drops firehose events past their window and blocks no
   current MST can reach.
 
-  One GenServer owning one timer. Both sweeps are plain mark-and-delete over
-  tables nothing else reads forever, and both are safe to interrupt: a sweep
-  that dies halfway has deleted rows nothing needed, and the next tick picks
-  up from whatever is left.
+  One GenServer owning one timer. A sweep prunes expired credentials and old
+  terminal migration jobs, then collects stale events, unreachable blocks and
+  unreferenced blobs. Each deletion is safe to retry on the next sweep.
 
   Event retention is an age, not a seq window. A window in seqs would mean
   picking a write rate this server does not know and does not control, and
@@ -22,12 +21,23 @@ defmodule Pesque.EventReaper do
 
   use GenServer
 
+  import Ecto.Query
+
   require Logger
 
   alias Pesque.Accounts
+  alias Pesque.Accounts.RefreshToken
+  alias Pesque.Accounts.Token, as: AccountToken
+  alias Pesque.Blob
+  alias Pesque.Migrate.Job
+  alias Pesque.OAuth.Request
+  alias Pesque.OAuth.Token, as: OAuthToken
+  alias Pesque.Repo
   alias Pesque.RepoStore
 
   @retention_days 7
+  @credential_grace_hours 24
+  @migration_retention_days 7
   @sweep_interval_ms :timer.hours(24)
 
   @doc false
@@ -47,18 +57,110 @@ defmodule Pesque.EventReaper do
   end
 
   @doc false
-  def sweep do
-    cutoff =
-      DateTime.utc_now()
-      |> DateTime.truncate(:second)
-      |> DateTime.add(-@retention_days, :day)
+  def sweep(now \\ DateTime.utc_now()) do
+    now = DateTime.truncate(now, :second)
+    retention_cutoff = DateTime.add(now, -@retention_days, :day)
+    grace_cutoff = DateTime.add(now, -@credential_grace_hours, :hour)
+    migration_cutoff = DateTime.add(now, -@migration_retention_days, :day)
 
-    events = RepoStore.delete_events_before(cutoff)
+    events = RepoStore.delete_events_before(retention_cutoff)
 
     blocks =
       Enum.reduce(Accounts.hosted_dids(), 0, fn did, acc -> acc + RepoStore.sweep_blocks!(did) end)
 
-    Logger.info("reaped", events_deleted: events, blocks_deleted: blocks)
+    # Neither token table has a revoked_at column; inserted_at is the available
+    # age bound for retaining rows whose revoked flag has been set.
+    refresh_tokens =
+      delete_all(
+        from t in RefreshToken,
+          where: t.expires_at < ^now or (t.revoked == true and t.inserted_at < ^grace_cutoff)
+      )
+
+    oauth_requests =
+      delete_all(
+        from r in Request,
+          where:
+            r.expires_at < ^now and
+              (is_nil(r.code_expires_at) or r.code_expires_at < ^now)
+      )
+
+    oauth_tokens =
+      delete_all(
+        from t in OAuthToken,
+          where: t.expires_at < ^now or (t.revoked == true and t.inserted_at < ^grace_cutoff)
+      )
+
+    account_tokens =
+      delete_all(
+        from t in AccountToken,
+          where: t.expires_at < ^now or (not is_nil(t.used_at) and t.used_at < ^grace_cutoff)
+      )
+
+    migration_jobs =
+      delete_all(
+        from j in Job,
+          where: j.phase in [:done, :failed] and j.updated_at < ^migration_cutoff
+      )
+
+    blobs = reap_orphaned_blobs(grace_cutoff)
+
+    summary = %{
+      events: events,
+      blocks: blocks,
+      refresh_tokens: refresh_tokens,
+      oauth_requests: oauth_requests,
+      oauth_tokens: oauth_tokens,
+      account_tokens: account_tokens,
+      migration_jobs: migration_jobs,
+      blobs: blobs
+    }
+
+    Logger.info("reaped", Map.to_list(summary))
+    {:ok, summary}
+  end
+
+  defp delete_all(query) do
+    {count, _} = Repo.delete_all(query)
+    count
+  end
+
+  defp reap_orphaned_blobs(cutoff) do
+    referenced =
+      RepoStore.all_records_with_data()
+      |> Enum.reduce(MapSet.new(), fn record, acc ->
+        Enum.reduce(Blob.refs_in_record(record.data), acc, fn cid, acc ->
+          MapSet.put(acc, {record.did, cid})
+        end)
+      end)
+
+    RepoStore.blobs_before(cutoff)
+    |> Enum.reject(&MapSet.member?(referenced, {&1.did, &1.cid}))
+    |> Enum.reduce(0, fn blob, count ->
+      case delete_orphaned_blob(blob) do
+        :ok ->
+          count + 1
+
+        {:error, reason} ->
+          Logger.warning("could not reap orphaned blob",
+            did: blob.did,
+            cid: blob.cid,
+            reason: inspect(reason)
+          )
+
+          count
+      end
+    end)
+  end
+
+  defp delete_orphaned_blob(%{did: did, cid: cid_string}) do
+    with {:ok, cid} <- Blob.parse_cid(cid_string),
+         :ok <- Blob.delete_file(did, cid),
+         {1, _} <- RepoStore.delete_blob(did, cid_string) do
+      :ok
+    else
+      {0, _} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
   end
 
   defp schedule, do: Process.send_after(self(), :sweep, @sweep_interval_ms)

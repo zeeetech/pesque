@@ -6,10 +6,21 @@ defmodule Pesque.EventReaperTest do
 
   use Pesque.DataCase, async: false
 
+  import Ecto.Query
+
+  alias Pesque.Accounts.RefreshToken
+  alias Pesque.Accounts.Token, as: AccountToken
   alias Pesque.Accounts.User
+  alias Pesque.Blob
+  alias Pesque.CBOR
+  alias Pesque.CID
+  alias Pesque.Migrate.Job
+  alias Pesque.OAuth.Request
+  alias Pesque.OAuth.Token, as: OAuthToken
   alias Pesque.Repo
   alias Pesque.RepoServer
   alias Pesque.RepoStore
+  alias Pesque.RepoStore.Blob, as: BlobRow
   alias Pesque.RepoStore.Event
 
   setup do
@@ -43,10 +54,203 @@ defmodule Pesque.EventReaperTest do
     assert RepoStore.get_block(ctx.alice.did, RepoStore.get_meta("commit:" <> ctx.alice.did))
   end
 
+  test "a sweep removes expired and old revoked credentials and completed migrations", ctx do
+    now = now()
+
+    expired_refresh = refresh_token(ctx.alice.did, older(now, 1), false)
+    revoked_refresh = refresh_token(ctx.alice.did, later(now, 60), true)
+    recent_revoked_refresh = refresh_token(ctx.alice.did, later(now, 60), true)
+    live_refresh = refresh_token(ctx.alice.did, later(now, 60), false)
+    age_refresh(revoked_refresh, older(now, 25 * 60 * 60))
+
+    expired_request = oauth_request(older(now, 1), nil)
+    expired_code_request = oauth_request(older(now, 1), older(now, 1))
+    live_code_request = oauth_request(older(now, 1), later(now, 60))
+    live_request = oauth_request(later(now, 60), nil)
+
+    expired_oauth = oauth_token(older(now, 1), false)
+    revoked_oauth = oauth_token(later(now, 60), true)
+    recent_revoked_oauth = oauth_token(later(now, 60), true)
+    live_oauth = oauth_token(later(now, 60), false)
+    age_oauth(revoked_oauth, older(now, 25 * 60 * 60))
+
+    expired_account_token = account_token(ctx.alice.did, older(now, 1), nil)
+    used_account_token = account_token(ctx.alice.did, later(now, 60), older(now, 25 * 60 * 60))
+    recent_used_account_token = account_token(ctx.alice.did, later(now, 60), older(now, 1))
+    live_account_token = account_token(ctx.alice.did, later(now, 60), nil)
+
+    old_done_job = migration_job(:done, older(now, 8 * 24 * 60 * 60))
+    old_failed_job = migration_job(:failed, older(now, 8 * 24 * 60 * 60))
+    recent_done_job = migration_job(:done, older(now, 1))
+    old_running_job = migration_job(:running, older(now, 8 * 24 * 60 * 60))
+
+    assert {:ok, _summary} = Pesque.EventReaper.sweep(now)
+
+    assert Repo.get(RefreshToken, expired_refresh.id) == nil
+    assert Repo.get(RefreshToken, revoked_refresh.id) == nil
+    assert Repo.get(RefreshToken, recent_revoked_refresh.id)
+    assert Repo.get(RefreshToken, live_refresh.id)
+
+    assert Repo.get(Request, expired_request.id) == nil
+    assert Repo.get(Request, expired_code_request.id) == nil
+    assert Repo.get(Request, live_code_request.id)
+    assert Repo.get(Request, live_request.id)
+
+    assert Repo.get(OAuthToken, expired_oauth.id) == nil
+    assert Repo.get(OAuthToken, revoked_oauth.id) == nil
+    assert Repo.get(OAuthToken, recent_revoked_oauth.id)
+    assert Repo.get(OAuthToken, live_oauth.id)
+
+    assert Repo.get(AccountToken, expired_account_token.id) == nil
+    assert Repo.get(AccountToken, used_account_token.id) == nil
+    assert Repo.get(AccountToken, recent_used_account_token.id)
+    assert Repo.get(AccountToken, live_account_token.id)
+
+    assert Repo.get(Job, old_done_job.id) == nil
+    assert Repo.get(Job, old_failed_job.id) == nil
+    assert Repo.get(Job, recent_done_job.id)
+    assert Repo.get(Job, old_running_job.id)
+  end
+
+  test "a sweep removes only old blobs that no current record references", ctx do
+    now = now()
+    {young_cid, young} = upload_blob(ctx.alice.did, "young")
+    {referenced_cid, referenced} = upload_blob(ctx.alice.did, "referenced")
+    {orphan_cid, orphan} = upload_blob(ctx.alice.did, "orphan")
+
+    age_blob(ctx.alice.did, young_cid, older(now, 23 * 60 * 60))
+    age_blob(ctx.alice.did, referenced_cid, older(now, 25 * 60 * 60))
+    age_blob(ctx.alice.did, orphan_cid, older(now, 25 * 60 * 60))
+
+    data =
+      CBOR.encode(%{
+        "$type" => "app.bsky.feed.post",
+        "embed" => %{
+          "images" => [
+            %{"image" => %{"$type" => "blob", "ref" => referenced, "mimeType" => "image/png"}}
+          ]
+        }
+      })
+
+    RepoStore.put_record!(
+      ctx.alice.did,
+      "app.bsky.feed.post",
+      "blob-reference",
+      CID.to_string(CID.from_data(data)),
+      data
+    )
+
+    assert File.exists?(Blob.path(ctx.alice.did, young))
+    assert File.exists?(Blob.path(ctx.alice.did, referenced))
+    assert File.exists?(Blob.path(ctx.alice.did, orphan))
+
+    assert {:ok, %{blobs: 1}} = Pesque.EventReaper.sweep(now)
+
+    assert RepoStore.get_blob(ctx.alice.did, young_cid)
+    assert RepoStore.get_blob(ctx.alice.did, referenced_cid)
+    assert RepoStore.get_blob(ctx.alice.did, orphan_cid) == nil
+    assert File.exists?(Blob.path(ctx.alice.did, young))
+    assert File.exists?(Blob.path(ctx.alice.did, referenced))
+    refute File.exists?(Blob.path(ctx.alice.did, orphan))
+  end
+
   defp age_all_events do
     old = DateTime.add(DateTime.utc_now(), -8, :day) |> DateTime.truncate(:second)
     Repo.update_all(Event, set: [inserted_at: old])
   end
+
+  defp refresh_token(did, expires_at, revoked) do
+    Repo.insert!(%RefreshToken{
+      jti_hash: unique("refresh"),
+      did: did,
+      expires_at: expires_at,
+      revoked: revoked
+    })
+  end
+
+  defp age_refresh(token, inserted_at) do
+    Repo.update_all(
+      from(t in RefreshToken, where: t.id == ^token.id),
+      set: [inserted_at: inserted_at]
+    )
+  end
+
+  defp oauth_request(expires_at, code_expires_at) do
+    Repo.insert!(%Request{
+      request_uri_hash: unique("request"),
+      client_id: "https://client.example",
+      redirect_uri: "https://client.example/callback",
+      state: unique("state"),
+      scope: "atproto",
+      code_challenge: unique("challenge"),
+      code_challenge_method: "S256",
+      dpop_jkt: unique("jkt"),
+      expires_at: expires_at,
+      code_expires_at: code_expires_at
+    })
+  end
+
+  defp oauth_token(expires_at, revoked) do
+    Repo.insert!(%OAuthToken{
+      token_hash: unique("oauth-token"),
+      jti: unique("jti"),
+      kind: "access",
+      did: "did:web:localhost:user:client",
+      client_id: "https://client.example",
+      scope: "atproto",
+      dpop_jkt: unique("jkt"),
+      session_id: unique("session"),
+      expires_at: expires_at,
+      revoked: revoked
+    })
+  end
+
+  defp age_oauth(token, inserted_at) do
+    Repo.update_all(
+      from(t in OAuthToken, where: t.id == ^token.id),
+      set: [inserted_at: inserted_at]
+    )
+  end
+
+  defp account_token(did, expires_at, used_at) do
+    Repo.insert!(%AccountToken{
+      token_hash: unique("account-token"),
+      purpose: :email,
+      did: did,
+      expires_at: expires_at,
+      used_at: used_at
+    })
+  end
+
+  defp migration_job(phase, updated_at) do
+    Repo.insert!(%Job{
+      token: unique("job"),
+      handle: "person.example",
+      old_pds: "https://old.example",
+      phase: phase,
+      inserted_at: updated_at,
+      updated_at: updated_at
+    })
+  end
+
+  defp upload_blob(did, prefix) do
+    {:ok, %{cid: cid}} =
+      Blob.upload(did, prefix <> unique("blob-bytes"), "image/png")
+
+    {:ok, parsed} = Blob.parse_cid(cid)
+    {cid, parsed}
+  end
+
+  defp age_blob(did, cid, inserted_at) do
+    Repo.update_all(
+      from(b in BlobRow, where: b.did == ^did and b.cid == ^cid),
+      set: [inserted_at: inserted_at]
+    )
+  end
+
+  defp now, do: DateTime.utc_now() |> DateTime.truncate(:second)
+  defp older(now, seconds), do: DateTime.add(now, -seconds, :second)
+  defp later(now, seconds), do: DateTime.add(now, seconds, :second)
 
   defp account(name) do
     username = unique(name)

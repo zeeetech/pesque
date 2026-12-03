@@ -214,6 +214,14 @@ defmodule Pesque.RepoStore do
     )
   end
 
+  @doc "Every record's stored bytes, for maintenance that checks cross-record references."
+  def all_records_with_data do
+    Repo.all(
+      from r in Record,
+        select: %{did: r.did, collection: r.collection, rkey: r.rkey, data: r.data}
+    )
+  end
+
   @doc """
   Deletes every record of `did`. The import path replaces a repo wholesale, so
   it clears the rows first rather than leaving behind keys the import did not
@@ -421,6 +429,20 @@ defmodule Pesque.RepoStore do
   end
 
   def get_blob(did, cid_string), do: Repo.get_by(Blob, did: did, cid: cid_string)
+
+  @doc "Blob rows older than `datetime`, without loading any other blob metadata."
+  def blobs_before(datetime) do
+    Repo.all(
+      from b in Blob,
+        where: b.inserted_at < ^datetime,
+        select: %{did: b.did, cid: b.cid, inserted_at: b.inserted_at}
+    )
+  end
+
+  @doc "Deletes one blob row and returns the usual `Repo.delete_all/2` count tuple."
+  def delete_blob(did, cid_string) do
+    Repo.delete_all(from b in Blob, where: b.did == ^did and b.cid == ^cid_string)
+  end
 
   @doc """
   The blob CIDs `did` holds, ordered, one page at a time. sync.listBlobs reads
