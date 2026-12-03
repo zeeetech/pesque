@@ -19,6 +19,7 @@ defmodule Pesque.OAuth.DPoP do
   """
 
   alias Pesque.OAuth.Jwt
+  alias Pesque.OAuth.JtiCache
   alias Pesque.OAuth.Nonce
 
   # RFC 9449 has the server reject a proof older than a small window; the
@@ -43,7 +44,8 @@ defmodule Pesque.OAuth.DPoP do
          :ok <- check_jti(claims),
          :ok <- check_age(claims),
          :ok <- check_ath(claims, access_token),
-         :ok <- Nonce.check(claims["nonce"]) do
+         :ok <- Nonce.check(claims["nonce"]),
+         :ok <- check_replay(claims["jti"]) do
       {:ok, %{jkt: Jwt.thumbprint(header["jwk"]), jti: claims["jti"]}}
     end
   end
@@ -110,6 +112,14 @@ defmodule Pesque.OAuth.DPoP do
 
   defp check_jti(%{"jti" => jti}) when is_binary(jti) and byte_size(jti) > 0, do: :ok
   defp check_jti(_claims), do: {:error, :missing_jti}
+
+  defp check_replay(jti) do
+    case JtiCache.check_and_put(:dpop, jti, 300) do
+      :ok -> :ok
+      {:error, :replayed_jti} -> {:error, :invalid_dpop_proof}
+      {:error, reason} -> {:error, reason}
+    end
+  end
 
   defp check_age(%{"iat" => iat}) when is_integer(iat) do
     now = System.system_time(:second)

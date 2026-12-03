@@ -20,72 +20,57 @@ defmodule PesqueWeb.OAuth.TokenController do
   use Phoenix.Controller, formats: [:json]
 
   alias Pesque.OAuth
-  alias Pesque.OAuth.Client
-  alias Pesque.OAuth.ClientAssertion
+  alias Pesque.OAuth.ClientAuth
   alias PesqueWeb.OAuth.Errors
   alias PesqueWeb.OAuth.Proof
 
   def token(conn, params) do
     with {:ok, checked} <- Proof.check(conn),
-         :ok <- authenticate_client(params),
-         {:ok, response} <- grant(params, checked.assigns.dpop_jkt) do
+         {:ok, client_auth} <- ClientAuth.authenticate(params),
+         {:ok, response} <-
+           grant(params, checked.assigns.dpop_jkt, client_auth.client_auth_jkt) do
       checked
       |> Errors.no_store()
       |> Proof.with_nonce()
       |> json(response)
     else
       {:error, reason, failed} -> Errors.render(failed, reason)
-      {:error, reason} -> Errors.render(conn, reason)
+      {:error, reason} -> Errors.render(conn, client_auth_error(reason))
     end
   end
 
-  defp grant(%{"grant_type" => "authorization_code"} = params, jkt) do
-    OAuth.exchange_code(params, jkt)
+  defp grant(%{"grant_type" => "authorization_code"} = params, jkt, client_auth_jkt) do
+    OAuth.exchange_code(params, jkt, client_auth_jkt)
   end
 
-  defp grant(%{"grant_type" => "refresh_token"} = params, jkt) do
-    OAuth.refresh(params, jkt)
+  defp grant(%{"grant_type" => "refresh_token"} = params, jkt, client_auth_jkt) do
+    OAuth.refresh(params, jkt, client_auth_jkt)
   end
 
-  defp grant(_params, _jkt), do: {:error, :unsupported_grant_type}
-
-  # A client that says it is confidential has to prove it. The assertion is
-  # checked on every request, not once at PAR, because the spec has a server
-  # re-fetch the client's keys and reject a session whose key has gone: an
-  # assertion that stops verifying is a client that has rotated or revoked.
-  defp authenticate_client(params) do
-    if ClientAssertion.requested?(params), do: verify_assertion(params), else: :ok
-  end
-
-  defp verify_assertion(params) do
-    with {:ok, client_id} <- client_id(params),
-         {:ok, metadata} <- Client.resolve(client_id),
-         true <- Client.confidential?(metadata),
-         {:ok, _auth} <-
-           ClientAssertion.verify(
-             client_id,
-             metadata,
-             params["client_assertion_type"],
-             params["client_assertion"]
-           ) do
-      :ok
-    else
-      false -> {:error, :invalid_client_assertion}
-      {:error, reason} -> {:error, reason}
-    end
-  end
-
-  defp client_id(%{"client_id" => client_id}) when is_binary(client_id) and client_id != "",
-    do: {:ok, client_id}
-
-  defp client_id(_params), do: {:error, :invalid_client_assertion}
+  defp grant(_params, _jkt, _client_auth_jkt), do: {:error, :unsupported_grant_type}
 
   def revoke(conn, params) do
-    with {:ok, checked} <- Proof.check(conn) do
+    with {:ok, checked} <- Proof.check(conn),
+         :ok <- authenticate_revocation(params) do
       _ = OAuth.revoke(params["token"])
       checked |> Errors.no_store() |> Proof.with_nonce() |> send_resp(200, "")
     else
       {:error, reason, failed} -> Errors.render(failed, reason)
+      {:error, reason} -> Errors.render(conn, client_auth_error(reason))
     end
   end
+
+  defp authenticate_revocation(params) do
+    if Map.has_key?(params, "client_id") do
+      case ClientAuth.authenticate(params) do
+        {:ok, _client_auth} -> :ok
+        {:error, reason} -> {:error, reason}
+      end
+    else
+      :ok
+    end
+  end
+
+  defp client_auth_error(:invalid_client), do: :invalid_client_assertion
+  defp client_auth_error(reason), do: reason
 end

@@ -127,6 +127,107 @@ defmodule PesqueWeb.OAuth.FlowTest do
     end
   end
 
+  describe "client authentication binding" do
+    test "public clients cannot send client assertions to PAR or the token endpoint", ctx do
+      params =
+        base_params()
+        |> Map.put(
+          "client_assertion_type",
+          "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+        )
+
+      nonce = Client.nonce_from(Client.par_rejected(ctx.key, params))
+      par = Client.form_par(ctx.key, params, nonce)
+
+      assert Client.error(par) == "invalid_client"
+
+      token =
+        Client.token(
+          ctx.key,
+          %{
+            "grant_type" => "refresh_token",
+            "client_id" => params["client_id"],
+            "refresh_token" => "ref-not-a-token",
+            "client_assertion_type" => params["client_assertion_type"]
+          },
+          nonce
+        )
+
+      assert Client.error(token) == "invalid_client"
+    end
+
+    test "the client authentication key cannot change between PAR, exchange and refresh", ctx do
+      pkce = Client.pkce()
+
+      params =
+        base_params()
+        |> Map.put("code_challenge", pkce.challenge)
+
+      auth_jkt = Client.dpop_key() |> Client.dpop_key_jkt()
+      rotated_auth_jkt = Client.dpop_key() |> Client.dpop_key_jkt()
+
+      assert {:ok, %{request_uri: request_uri}} =
+               OAuth.push_request(params, Client.dpop_key_jkt(ctx.key), auth_jkt)
+
+      assert {:ok, %{code: code}} =
+               OAuth.approve(
+                 request_uri,
+                 params["client_id"],
+                 ctx.user,
+                 ["transition:generic"]
+               )
+
+      exchange_params = %{
+        "client_id" => params["client_id"],
+        "code" => code,
+        "code_verifier" => pkce.verifier,
+        "redirect_uri" => params["redirect_uri"]
+      }
+
+      assert {:error, :invalid_grant} =
+               OAuth.exchange_code(
+                 exchange_params,
+                 Client.dpop_key_jkt(ctx.key),
+                 rotated_auth_jkt
+               )
+
+      assert {:ok, tokens} =
+               OAuth.exchange_code(exchange_params, Client.dpop_key_jkt(ctx.key), auth_jkt)
+
+      refresh_params = %{
+        "client_id" => params["client_id"],
+        "refresh_token" => tokens["refresh_token"]
+      }
+
+      assert {:error, :invalid_grant} =
+               OAuth.refresh(refresh_params, Client.dpop_key_jkt(ctx.key), rotated_auth_jkt)
+
+      assert {:ok, _rotated} =
+               OAuth.refresh(refresh_params, Client.dpop_key_jkt(ctx.key), auth_jkt)
+    end
+  end
+
+  test "redirecting to a URI with an existing query preserves its parameters", ctx do
+    redirect_uri = "https://app.example/cb?foo=bar"
+    client_id = Client.client_id(redirect_uri: redirect_uri)
+
+    pushed =
+      Client.approve(ctx.user, ctx.key,
+        client_id: client_id,
+        redirect_uri: redirect_uri
+      )
+
+    location = URI.parse(pushed.location)
+    query = URI.decode_query(location.query)
+
+    assert location.scheme == "https"
+    assert location.host == "app.example"
+    assert query["foo"] == "bar"
+    assert query["code"] == pushed.code
+    assert query["state"] == pushed.params["state"]
+    assert query["iss"] == Pesque.base_url()
+  end
+
   describe "PKCE and the redirect" do
     test "a wrong code verifier is refused", ctx do
       granted = Client.approve(ctx.user, ctx.key)

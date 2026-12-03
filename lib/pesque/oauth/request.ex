@@ -29,6 +29,7 @@ defmodule Pesque.OAuth.Request do
     field :code_challenge_method, :string
     field :login_hint, :string
     field :dpop_jkt, :string
+    field :client_auth_jkt, :string
     field :did, :string
     field :code_hash, :string
     field :code_expires_at, :utc_datetime
@@ -51,6 +52,7 @@ defmodule Pesque.OAuth.Request do
       :code_challenge_method,
       :login_hint,
       :dpop_jkt,
+      :client_auth_jkt,
       :expires_at
     ])
     |> validate_required([

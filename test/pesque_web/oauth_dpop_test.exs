@@ -131,6 +131,20 @@ defmodule PesqueWeb.OAuth.DPoPTest do
                "invalid_dpop_proof"
     end
 
+    test "replaying a DPoP jti is refused", ctx do
+      proof =
+        Client.proof(ctx.key, "POST", "/oauth/par",
+          nonce: ctx.nonce,
+          overrides: %{"jti" => "dpop-replay-#{System.unique_integer([:positive])}"}
+        )
+
+      assert {:ok, _proof} =
+               DPoP.check(proof, "POST", Pesque.base_url() <> "/oauth/par", nil)
+
+      assert {:error, :invalid_dpop_proof} =
+               DPoP.check(proof, "POST", Pesque.base_url() <> "/oauth/par", nil)
+    end
+
     test "a proof with no iat is refused", ctx do
       proof =
         Client.proof(ctx.key, "POST", "/oauth/par",

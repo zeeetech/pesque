@@ -33,6 +33,7 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
 
   alias Pesque.Accounts
   alias Pesque.OAuth
+  alias Pesque.OAuth.ClientAuth
   alias Pesque.OAuth.Permission
   alias Pesque.OAuth.PermissionSets
   alias PesqueWeb.Csp
@@ -45,15 +46,21 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
   @doc "RFC 9126: the client pushes the request and gets a reference back."
   def par(conn, params) do
     with {:ok, checked} <- Proof.check(conn),
+         {:ok, client_auth} <- ClientAuth.authenticate(params),
          {:ok, %{request_uri: request_uri, expires_in: expires_in}} <-
-           OAuth.push_request(params, checked.assigns.dpop_jkt) do
+           OAuth.push_request(
+             params,
+             checked.assigns.dpop_jkt,
+             client_auth.client_auth_jkt,
+             client_auth.metadata
+           ) do
       checked
       |> Errors.no_store()
       |> Proof.with_nonce()
       |> json(%{"request_uri" => request_uri, "expires_in" => expires_in})
     else
       {:error, reason, failed} -> Errors.render(failed, reason)
-      {:error, reason} -> Errors.render(conn, reason)
+      {:error, reason} -> Errors.render(conn, client_auth_error(reason))
     end
   end
 
@@ -143,7 +150,15 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
     conn |> Errors.no_store() |> redirect(external: location)
   end
 
-  defp append_query(uri, params), do: uri <> "?" <> URI.encode_query(params)
+  defp append_query(uri, params) do
+    uri
+    |> URI.parse()
+    |> URI.append_query(URI.encode_query(params))
+    |> URI.to_string()
+  end
+
+  defp client_auth_error(:invalid_client), do: :invalid_client_assertion
+  defp client_auth_error(reason), do: reason
 
   # The response must never be cached: a cached login page would carry a
   # request_uri nobody may replay.

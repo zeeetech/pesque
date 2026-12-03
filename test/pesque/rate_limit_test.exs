@@ -93,9 +93,9 @@ defmodule Pesque.RateLimitTest do
   end
 
   test "the rightmost forwarded address is used instead of the spoofable leftmost one" do
-    refute call("unused", forwarded: "1.2.3.4, 203.0.113.9").halted
-    refute call("unused", forwarded: "1.2.3.5, 203.0.113.9").halted
-    assert call("unused", forwarded: "1.2.3.6, 203.0.113.9").halted
+    refute call("unused", forwarded: "1.2.3.4, 203.0.113.99").halted
+    refute call("unused", forwarded: "1.2.3.5, 203.0.113.99").halted
+    assert call("unused", forwarded: "1.2.3.6, 203.0.113.99").halted
   end
 
   test "empty forwarded entries fall back to the socket address" do

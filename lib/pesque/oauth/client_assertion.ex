@@ -13,16 +13,15 @@ defmodule Pesque.OAuth.ClientAssertion do
   which is what lets a client rotate keys by publishing both and using the new
   one.
 
-  What is not here: the spec asks an authorization server to remember the `jti`
-  values it has seen so an assertion cannot be replayed inside its own validity
-  window. That is not implemented, so an assertion captured off the wire is
-  good until it expires, which the iat window bounds to a minute. The session
-  binding the spec also asks for, the client authentication key staying the same
-  for the life of a session, is done: see Pesque.OAuth.
+  Assertion `jti` values are kept in Pesque.OAuth.JtiCache for the assertion's
+  one-minute validity window. The session binding the spec also asks for, the
+  client authentication key staying the same for the life of a session, is
+  enforced by Pesque.OAuth.
   """
 
   alias Pesque.OAuth.Client
   alias Pesque.OAuth.Jwt
+  alias Pesque.OAuth.JtiCache
 
   @assertion_type "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
   @max_age_seconds 60
@@ -39,7 +38,8 @@ defmodule Pesque.OAuth.ClientAssertion do
          {:ok, header, claims, input, signature} <- Jwt.decode(assertion),
          {:ok, key} <- select_key(keys, header["kid"]),
          :ok <- verify_signature(input, signature, key),
-         :ok <- check_claims(claims, client_id, metadata) do
+         :ok <- check_claims(claims, client_id, metadata),
+         :ok <- JtiCache.check_and_put(:client_assertion, claims["jti"], 60) do
       {:ok, %{jkt: Jwt.thumbprint(key), jti: claims["jti"], kid: header["kid"]}}
     else
       _ -> {:error, :invalid_client_assertion}

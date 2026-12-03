@@ -37,6 +37,7 @@ defmodule Pesque.OAuth.Token do
     # grants are computed from.
     field :grants, :string
     field :dpop_jkt, :string
+    field :client_auth_jkt, :string
     field :session_id, :string
     field :expires_at, :utc_datetime
     field :used_at, :utc_datetime

@@ -80,9 +80,9 @@ defmodule Pesque.OAuth do
   The DPoP proof has already been checked by the caller; `jkt` is what it
   produced. Answers {:ok, %{request_uri:, expires_in:}} or {:error, reason}.
   """
-  def push_request(params, jkt) do
+  def push_request(params, jkt, client_auth_jkt \\ nil, resolved_metadata \\ nil) do
     with {:ok, client_id} <- required(params, "client_id"),
-         {:ok, metadata} <- Client.resolve(client_id),
+         {:ok, metadata} <- resolve_metadata(client_id, resolved_metadata),
          :ok <- check_response_type(params),
          :ok <- check_pkce(params),
          :ok <- check_state(params),
@@ -91,12 +91,13 @@ defmodule Pesque.OAuth do
          {:ok, scope} <- Scopes.validate(params["scope"]),
          :ok <- check_declared_scope(metadata, scope),
          :ok <- check_login_hint(params["login_hint"]),
-         {:ok, request_uri} <- store_request(params, client_id, redirect_uri, scope, jkt) do
+         {:ok, request_uri} <-
+           store_request(params, client_id, redirect_uri, scope, jkt, client_auth_jkt) do
       {:ok, %{request_uri: request_uri, expires_in: @par_ttl_seconds}}
     end
   end
 
-  defp store_request(params, client_id, redirect_uri, scope, jkt) do
+  defp store_request(params, client_id, redirect_uri, scope, jkt, client_auth_jkt) do
     request_uri = @request_uri_prefix <> random(16)
 
     attrs = %{
@@ -109,6 +110,7 @@ defmodule Pesque.OAuth do
       code_challenge_method: params["code_challenge_method"],
       login_hint: params["login_hint"],
       dpop_jkt: jkt,
+      client_auth_jkt: client_auth_jkt,
       expires_at: DateTime.add(now(), @par_ttl_seconds, :second)
     }
 
@@ -261,7 +263,7 @@ defmodule Pesque.OAuth do
   with, and refuses a code that is spent, expired, or presented with a
   different verifier, client or redirect_uri.
   """
-  def exchange_code(params, jkt) do
+  def exchange_code(params, jkt, client_auth_jkt \\ nil) do
     with {:ok, client_id} <- required(params, "client_id"),
          {:ok, code} <- required(params, "code"),
          {:ok, verifier} <- required(params, "code_verifier"),
@@ -270,10 +272,18 @@ defmodule Pesque.OAuth do
          :ok <- check_pkce(row, verifier),
          :ok <- check_code_redirect(row, params["redirect_uri"]),
          :ok <- check_jkt(row, jkt),
+         :ok <- check_client_auth_jkt(row, client_auth_jkt),
          true <- spend_code(row) do
       # A row approved by an older build has no granted scope; the requested
       # one is what such a flow granted, so that is the fallback.
-      issue(row.did, row.client_id, row.granted_scope || row.scope, jkt, nil)
+      issue(
+        row.did,
+        row.client_id,
+        row.granted_scope || row.scope,
+        jkt,
+        client_auth_jkt,
+        nil
+      )
     else
       false -> {:error, :invalid_grant}
       {:error, reason} -> {:error, reason}
@@ -288,17 +298,26 @@ defmodule Pesque.OAuth do
   implementation does and what stops a stolen, already-used token from quietly
   renewing itself.
   """
-  def refresh(params, jkt) do
+  def refresh(params, jkt, client_auth_jkt \\ nil) do
     with {:ok, client_id} <- required(params, "client_id"),
          {:ok, token} <- required(params, "refresh_token"),
          {:ok, row} <- load_refresh(token),
          :ok <- check_client(row, client_id, :invalid_grant),
          :ok <- check_jkt(row, jkt),
+         :ok <- check_client_auth_jkt(row, client_auth_jkt),
          true <- spend_refresh(row) do
       # A refresh recomputes the expansion: the specification says computed
       # permissions may update. An expired set is still served to an existing
       # session; only a set that was never resolved at all fails the refresh.
-      issue(row.did, row.client_id, row.scope, jkt, row.session_id, allow_expired: true)
+      issue(
+        row.did,
+        row.client_id,
+        row.scope,
+        jkt,
+        client_auth_jkt,
+        row.session_id,
+        allow_expired: true
+      )
     else
       false -> {:error, :invalid_grant}
       {:error, reason} -> {:error, reason}
@@ -413,7 +432,7 @@ defmodule Pesque.OAuth do
   # refresh cannot drift apart. `allow_expired: true` is the refresh's answer:
   # its sets may serve an existing session on the last resolution they ever
   # got, where an exchange is a new session and takes the strict path.
-  defp issue(did, client_id, scope, jkt, session_id, opts \\ []) do
+  defp issue(did, client_id, scope, jkt, client_auth_jkt, session_id, opts \\ []) do
     with {:ok, concrete} <- PermissionSets.resolve_and_expand(Grants.parse(scope), opts) do
       grants = Enum.map_join(concrete, " ", &Permission.serialize/1)
 
@@ -451,6 +470,7 @@ defmodule Pesque.OAuth do
           scope: scope,
           grants: grants,
           dpop_jkt: jkt,
+          client_auth_jkt: client_auth_jkt,
           session_id: session_id,
           expires_at: expires_at,
           inserted_at: inserted_at
@@ -467,6 +487,7 @@ defmodule Pesque.OAuth do
           # the pair minted then is what recomputes one.
           grants: nil,
           dpop_jkt: jkt,
+          client_auth_jkt: client_auth_jkt,
           session_id: session_id,
           expires_at: expires_at,
           inserted_at: inserted_at
@@ -497,6 +518,10 @@ defmodule Pesque.OAuth do
       _other -> {:error, {:missing_parameter, key}}
     end
   end
+
+  defp resolve_metadata(client_id, nil), do: Client.resolve(client_id)
+  defp resolve_metadata(_client_id, metadata) when is_map(metadata), do: {:ok, metadata}
+  defp resolve_metadata(_client_id, _metadata), do: {:error, :invalid_client_metadata}
 
   defp check_response_type(%{"response_type" => "code"}), do: :ok
   defp check_response_type(_params), do: {:error, :unsupported_response_type}
@@ -606,6 +631,9 @@ defmodule Pesque.OAuth do
   # against another client's pushed request and bind that session to it.
   defp check_jkt(%{dpop_jkt: jkt}, jkt), do: :ok
   defp check_jkt(_row, _jkt), do: {:error, :invalid_dpop_proof}
+
+  defp check_client_auth_jkt(%{client_auth_jkt: jkt}, jkt), do: :ok
+  defp check_client_auth_jkt(_row, _jkt), do: {:error, :invalid_grant}
 
   defp spend_code(row) do
     {count, _} =
