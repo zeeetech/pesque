@@ -18,6 +18,7 @@ defmodule Pesque.Cli.Account do
   alias Pesque.Plc
   alias Pesque.Cli.Report
   alias Pesque.RepoStore
+  alias Pesque.Control.Client
 
   @usage """
   usage: pesque account <subcommand> [flags]
@@ -110,10 +111,33 @@ defmodule Pesque.Cli.Account do
          {:ok, password} <-
            Input.password("Password for the new account (at least 8 characters): "),
          :ok <- Runtime.start() do
-      case Accounts.create_account(handle, email, password, identity: method) do
+      identity = if method, do: Atom.to_string(method), else: nil
+
+      case Client.call("account.create", %{
+             "handle" => handle,
+             "email" => email,
+             "password" => password,
+             "identity" => identity
+           }) do
         {:ok, account} ->
-          Report.print_account(account, public_ip: opts[:public_ip])
+          Report.print_account(%{did: account["did"], handle: account["handle"]},
+            public_ip: opts[:public_ip]
+          )
+
           :ok
+
+        {:error, :unavailable} ->
+          case Accounts.create_account(handle, email, password, identity: method) do
+            {:ok, account} ->
+              Report.print_account(account, public_ip: opts[:public_ip])
+              :ok
+
+            {:error, reason} ->
+              {:error, reason}
+          end
+
+        {:error, {:remote, reason}} ->
+          {:error, reason}
 
         {:error, reason} ->
           {:error, reason}
@@ -188,7 +212,9 @@ defmodule Pesque.Cli.Account do
          {:ok, identifier} <- identifier(opts),
          :ok <- Runtime.start(),
          {:ok, user} <- resolve(identifier) do
-      case Accounts.deactivate_account(user) do
+      case control_account("account.takedown", user, fn ->
+             Accounts.deactivate_account(user)
+           end) do
         {:ok, did} ->
           IO.puts("deactivated #{user.handle || did}; the repo, key and rows are kept")
           :ok
@@ -205,7 +231,9 @@ defmodule Pesque.Cli.Account do
          {:ok, identifier} <- identifier(opts),
          :ok <- Runtime.start(),
          {:ok, user} <- resolve(identifier) do
-      case Accounts.activate_account(user) do
+      case control_account("account.activate", user, fn ->
+             Accounts.activate_account(user)
+           end) do
         {:ok, did} ->
           IO.puts("activated #{user.handle || did}")
           :ok
@@ -223,7 +251,7 @@ defmodule Pesque.Cli.Account do
          {:ok, password} <- Input.password("new password: "),
          :ok <- Runtime.start(),
          {:ok, user} <- resolve(identifier),
-         :ok <- Accounts.reset_password(user, password) do
+         :ok <- reset_password(user, password) do
       IO.puts("password updated for #{user.handle || user.did}; every session it held is revoked")
       :ok
     end
@@ -319,16 +347,24 @@ defmodule Pesque.Cli.Account do
       # Distinguish "nothing to do" from a real revoke; both exit 0 (the
       # endpoint is idempotent the same way).
       if Enum.any?(Accounts.list_app_passwords(user.did), &(&1.name == name)) do
-        :ok = Accounts.revoke_app_password(user, name)
+        case Client.call("account.revoke_app_password", %{"did" => user.did, "name" => name}) do
+          {:ok, _result} ->
+            print_app_password_revocation(user, name)
 
-        IO.puts(
-          "revoked app password #{name} for #{user.handle || user.did}; its sessions are revoked"
-        )
+          {:error, :unavailable} ->
+            :ok = Accounts.revoke_app_password(user, name)
+            print_app_password_revocation(user, name)
+
+          {:error, {:remote, reason}} ->
+            {:error, reason}
+
+          {:error, reason} ->
+            {:error, reason}
+        end
       else
         IO.puts("no app password named #{name} for #{user.handle || user.did} (nothing to do)")
+        :ok
       end
-
-      :ok
     end
   end
 
@@ -493,8 +529,26 @@ defmodule Pesque.Cli.Account do
   # The deletion goes through the protocol flow: token minted for the
   # account, password checked against it, only then do the rows go.
   defp delete(user) do
-    with {:ok, password} <- Input.password("Account password: "),
-         {:ok, %{token: token}} <- Accounts.request_account_delete(user) do
+    with {:ok, password} <- Input.password("Account password: ") do
+      case Client.call("account.delete", %{"did" => user.did, "password" => password}) do
+        {:ok, did} ->
+          IO.puts("deleted #{did}")
+          :ok
+
+        {:error, :unavailable} ->
+          delete_locally(user, password)
+
+        {:error, {:remote, reason}} ->
+          {:error, reason}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    end
+  end
+
+  defp delete_locally(user, password) do
+    with {:ok, %{token: token}} <- Accounts.request_account_delete(user) do
       case Accounts.delete_account(user, user.did, password, token) do
         {:ok, did} ->
           IO.puts("deleted #{did}")
@@ -504,6 +558,32 @@ defmodule Pesque.Cli.Account do
           {:error, reason}
       end
     end
+  end
+
+  defp control_account(op, user, local_action) do
+    case Client.call(op, %{"did" => user.did}) do
+      {:ok, did} -> {:ok, did}
+      {:error, :unavailable} -> local_action.()
+      {:error, {:remote, reason}} -> {:error, reason}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp reset_password(user, password) do
+    case Client.call("account.reset_password", %{"did" => user.did, "password" => password}) do
+      {:ok, _result} -> :ok
+      {:error, :unavailable} -> Accounts.reset_password(user, password)
+      {:error, {:remote, reason}} -> {:error, reason}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp print_app_password_revocation(user, name) do
+    IO.puts(
+      "revoked app password #{name} for #{user.handle || user.did}; its sessions are revoked"
+    )
+
+    :ok
   end
 
   # The table form of the app-passwords verb: the empty case is named in

@@ -12,6 +12,7 @@ defmodule Pesque.Cli.Migrate do
   alias Pesque.Cli.Report
   alias Pesque.Migrate
   alias Pesque.Cli.Runtime
+  alias Pesque.Control.Client
 
   @usage """
   usage: pesque migrate --old-pds URL --handle H --email E [--plc-token T]
@@ -42,8 +43,10 @@ defmodule Pesque.Cli.Migrate do
         {:ok, token} ->
           case Migrate.run(base ++ [plc_token: token]) do
             :ok ->
-              IO.puts("migration complete")
-              :ok
+              with :ok <- notify_live_node(handle) do
+                IO.puts("migration complete")
+                :ok
+              end
 
             {:error, reason} ->
               {:error, reason}
@@ -75,6 +78,29 @@ defmodule Pesque.Cli.Migrate do
 
       {:error, reason} ->
         {:error, reason}
+    end
+  end
+
+  defp notify_live_node(handle) do
+    with {:ok, did} <- Pesque.Accounts.repo_did(handle) do
+      case Client.call("repo.stop", %{"did" => did}) do
+        {:ok, _result} ->
+          case Client.call("events.sync_seq", %{}) do
+            {:ok, _result} -> :ok
+            {:error, :unavailable} -> :ok
+            {:error, {:remote, reason}} -> {:error, reason}
+            {:error, reason} -> {:error, reason}
+          end
+
+        {:error, :unavailable} ->
+          :ok
+
+        {:error, {:remote, reason}} ->
+          {:error, reason}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
     end
   end
 end

@@ -1,0 +1,154 @@
+defmodule Pesque.ControlTest do
+  use Pesque.DataCase, async: false
+
+  alias Pesque.Accounts
+  alias Pesque.Control.Client
+  alias Pesque.Control.Server
+
+  @password "control-password"
+
+  setup do
+    put_mode(:multi)
+    :ok
+  end
+
+  test "serves ping and live-node status over its socket" do
+    {path, _server} = start_server()
+
+    assert Client.live?(path)
+    assert {:ok, %{"status" => "ok"}} = Client.call("ping", %{}, socket_path: path)
+
+    assert {:ok, status} = Client.call("status", %{}, socket_path: path)
+    assert is_integer(status["repo_servers"])
+    assert is_integer(status["firehose_subscribers"])
+    assert is_integer(status["last_seq"])
+  end
+
+  test "creates a private socket and removes it when stopped" do
+    {path, server} = start_server()
+    stat = File.stat!(path)
+
+    assert Bitwise.band(stat.mode, 0o777) == 0o600
+    assert File.exists?(path)
+
+    assert :ok = GenServer.stop(server)
+    refute File.exists?(path)
+  end
+
+  test "removes a stale socket before listening" do
+    path = socket_path()
+
+    assert {:ok, stale_listener} =
+             :gen_tcp.listen(0, [
+               :binary,
+               {:ifaddr, {:local, path}},
+               {:packet, 4},
+               {:active, false},
+               {:reuseaddr, true}
+             ])
+
+    :ok = :gen_tcp.close(stale_listener)
+    assert File.exists?(path)
+
+    {^path, _server} = start_server(path)
+
+    assert {:ok, %{"status" => "ok"}} = Client.call("ping", %{}, socket_path: path)
+  end
+
+  test "runs account lifecycle operations in the live VM and broadcasts account events" do
+    {path, _server} = start_server()
+    Registry.register(Pesque.EventRegistry, :firehose, [])
+
+    handle = unique_handle()
+    email = "control-#{System.unique_integer([:positive])}@localhost"
+
+    assert {:ok, %{"did" => did, "handle" => ^handle}} =
+             Client.call(
+               "account.create",
+               %{
+                 "handle" => handle,
+                 "email" => email,
+                 "password" => @password,
+                 "identity" => "plc"
+               },
+               socket_path: path
+             )
+
+    assert_account_frame()
+
+    {:ok, repo_pid} = Pesque.RepoSupervisor.ensure_started(did)
+    assert Process.alive?(repo_pid)
+
+    assert {:ok, ^did} =
+             Client.call("account.takedown", %{"did" => did}, socket_path: path)
+
+    assert_account_frame()
+    assert %Accounts.User{active: false} = Accounts.get_user(did)
+
+    assert {:ok, ^did} =
+             Client.call("account.activate", %{"did" => did}, socket_path: path)
+
+    assert_account_frame()
+    assert %Accounts.User{active: true} = Accounts.get_user(did)
+
+    assert {:ok, ^did} =
+             Client.call(
+               "account.delete",
+               %{"did" => did, "password" => @password},
+               socket_path: path
+             )
+
+    assert_account_frame()
+    assert is_nil(Accounts.get_user(did))
+    refute Process.alive?(repo_pid)
+  end
+
+  test "returns unavailable when there is no control server" do
+    assert {:error, :unavailable} = Client.call("ping", %{}, socket_path: socket_path())
+    refute Client.live?(socket_path())
+  end
+
+  defp start_server(path \\ socket_path()) do
+    {:ok, pid} = Server.start_link(socket_path: path)
+    Process.unlink(pid)
+
+    on_exit(fn ->
+      if Process.alive?(pid), do: GenServer.stop(pid)
+    end)
+
+    {path, pid}
+  end
+
+  defp socket_path do
+    Path.join(
+      System.tmp_dir!(),
+      "pesque-control-#{System.unique_integer([:positive])}.sock"
+    )
+  end
+
+  defp unique_handle do
+    "control#{System.unique_integer([:positive])}.localhost"
+  end
+
+  defp assert_account_frame(attempts \\ 8)
+
+  defp assert_account_frame(0) do
+    flunk("expected a #account firehose frame")
+  end
+
+  defp assert_account_frame(attempts) do
+    assert_receive {:firehose_frame, frame}, 1_000
+
+    if :binary.match(frame, "#account") == :nomatch do
+      assert_account_frame(attempts - 1)
+    else
+      assert is_binary(frame)
+    end
+  end
+
+  defp put_mode(mode) do
+    previous = Application.get_env(:pesque, :mode)
+    on_exit(fn -> Application.put_env(:pesque, :mode, previous) end)
+    Application.put_env(:pesque, :mode, mode)
+  end
+end

@@ -22,6 +22,7 @@ config :pesque, PesqueWeb.Endpoint,
   server: false
 
 config :pesque,
+  control_socket: false,
   data_dir: test_dir,
   hostname: "localhost",
   port: 4002,

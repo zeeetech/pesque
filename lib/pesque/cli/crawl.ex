@@ -6,6 +6,7 @@ defmodule Pesque.Cli.Crawl do
 
   alias Pesque.Cli.Input
   alias Pesque.Cli.Runtime
+  alias Pesque.Control.Client
 
   @usage "usage: pesque crawl request"
 
@@ -14,15 +15,31 @@ defmodule Pesque.Cli.Crawl do
   def run(["request" | argv]) do
     with {:ok, _opts, []} <- Input.options(argv, [], @usage),
          :ok <- Runtime.start() do
-      if Pesque.crawlers() == [] do
-        {:error, :no_crawler_configured}
-      else
-        Pesque.Crawl.request_all()
-        Enum.each(Pesque.crawlers(), &IO.puts("asked #{&1} to crawl this server"))
-        :ok
+      case Client.call("crawl", %{}) do
+        {:ok, _result} ->
+          print_requests()
+
+        {:error, :unavailable} ->
+          if Pesque.crawlers() == [] do
+            {:error, :no_crawler_configured}
+          else
+            Pesque.Crawl.request_all()
+            print_requests()
+          end
+
+        {:error, {:remote, reason}} ->
+          {:error, reason}
+
+        {:error, reason} ->
+          {:error, reason}
       end
     end
   end
 
   def run(_argv), do: {:usage, @usage}
+
+  defp print_requests do
+    Enum.each(Pesque.crawlers(), &IO.puts("asked #{&1} to crawl this server"))
+    :ok
+  end
 end

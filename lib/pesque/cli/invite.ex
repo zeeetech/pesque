@@ -10,6 +10,7 @@ defmodule Pesque.Cli.Invite do
   alias Pesque.Accounts
   alias Pesque.Cli.Input
   alias Pesque.Cli.Runtime
+  alias Pesque.Control.Client
 
   @usage "usage: pesque invite create [--count N] [--uses N] [--for DID]"
 
@@ -23,10 +24,30 @@ defmodule Pesque.Cli.Invite do
       uses = opts[:uses] || 1
       for_dids = if opts[:for], do: [opts[:for]], else: []
 
-      case Accounts.create_invite_codes(count, uses, for_dids) do
-        {:ok, groups} ->
-          print_groups(groups, uses)
-          :ok
+      case Client.call("invite.create", %{
+             "count" => count,
+             "uses" => uses,
+             "for_dids" => for_dids
+           }) do
+        {:ok, %{"groups" => groups}} ->
+          print_groups(
+            Enum.map(groups, fn group ->
+              %{account: group["account"], codes: group["codes"]}
+            end),
+            uses
+          )
+
+        {:error, :unavailable} ->
+          case Accounts.create_invite_codes(count, uses, for_dids) do
+            {:ok, groups} ->
+              print_groups(groups, uses)
+
+            {:error, reason} ->
+              {:error, reason}
+          end
+
+        {:error, {:remote, reason}} ->
+          {:error, reason}
 
         {:error, reason} ->
           {:error, reason}

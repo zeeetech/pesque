@@ -18,6 +18,7 @@ defmodule Pesque.Cli.Status do
   alias Pesque.Cli.Runtime
   alias Pesque.RepoStore
   alias Pesque.Storage
+  alias Pesque.Control.Client
 
   @usage "usage: pesque status"
 
@@ -45,12 +46,13 @@ defmodule Pesque.Cli.Status do
   line. Pure, so it renders for tests without booting the app.
   """
   def report(data) do
-    sections = [
-      [gettext("server") | server_fields(data.server)],
-      [gettext("accounts") | account_fields(data.accounts)],
-      [gettext("storage") | storage_fields(data.storage)],
-      crawler_lines(data.crawlers)
-    ]
+    sections =
+      [
+        [gettext("server") | server_fields(data.server)],
+        [gettext("accounts") | account_fields(data.accounts)],
+        [gettext("storage") | storage_fields(data.storage)],
+        crawler_lines(data.crawlers)
+      ] ++ live_node_section(data)
 
     # One level of flattening: List.flatten/1 would shred the iodata a line
     # is made of into separate lines.
@@ -100,7 +102,7 @@ defmodule Pesque.Cli.Status do
   # The imperative half: read the world, hand the pure report a plain map.
 
   defp gather do
-    %{
+    data = %{
       server: %{
         did: Identity.did(),
         hostname: Pesque.hostname(),
@@ -117,7 +119,25 @@ defmodule Pesque.Cli.Status do
       },
       crawlers: Pesque.crawlers()
     }
+
+    case Client.call("status", %{}) do
+      {:ok, live_node} -> Map.put(data, :live_node, live_node)
+      _unavailable -> data
+    end
   end
+
+  defp live_node_section(%{live_node: live_node}) do
+    [
+      [
+        gettext("live node"),
+        field("repo servers", live_node["repo_servers"]),
+        field("firehose subscribers", live_node["firehose_subscribers"]),
+        field("last seq", live_node["last_seq"])
+      ]
+    ]
+  end
+
+  defp live_node_section(_data), do: []
 
   # Reading the counts is itself the proof the database opened: this is where
   # a data directory that cannot serve fails, and the failure is the non-zero
