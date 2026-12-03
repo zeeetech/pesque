@@ -32,7 +32,7 @@ msgstr "Este handle é hospedado aqui. Tudo abaixo é público."
 msgid "about this server"
 msgstr "sobre este servidor"
 
-#: lib/pesque/cli/status.ex:50
+#: lib/pesque/cli/status.ex:52
 #: lib/pesque_web/page_html.ex:26
 #, elixir-autogen, elixir-format
 msgid "accounts"
@@ -150,42 +150,42 @@ msgstr "ver no bluesky"
 msgid "what is atproto?"
 msgstr "o que é atproto?"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:195
+#: lib/pesque_web/oauth/authorization_controller.ex:210
 #, elixir-autogen, elixir-format
 msgid "Authorize"
 msgstr "Autorizar"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:196
+#: lib/pesque_web/oauth/authorization_controller.ex:211
 #, elixir-autogen, elixir-format
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:187
+#: lib/pesque_web/oauth/authorization_controller.ex:202
 #, elixir-autogen, elixir-format
 msgid "Handle or email"
 msgstr "Handle ou email"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:191
+#: lib/pesque_web/oauth/authorization_controller.ex:206
 #, elixir-autogen, elixir-format
 msgid "Password"
 msgstr "Senha"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:179
+#: lib/pesque_web/oauth/authorization_controller.ex:194
 #, elixir-autogen, elixir-format
 msgid "This application is asking to act as you with these scopes:"
 msgstr "Esta aplicação quer agir como você com estes escopos:"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:257
+#: lib/pesque_web/oauth/authorization_controller.ex:272
 #, elixir-autogen, elixir-format
 msgid "What this set grants"
 msgstr "O que este conjunto concede"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:178
+#: lib/pesque_web/oauth/authorization_controller.ex:193
 #, elixir-autogen, elixir-format
 msgid "authorize"
 msgstr "autorizar"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:153
+#: lib/pesque_web/oauth/authorization_controller.ex:168
 #, elixir-autogen, elixir-format
 msgid "sign in to authorize"
 msgstr "entrar para autorizar"
@@ -874,7 +874,7 @@ msgstr "variáveis PDS_ desconhecidas no ambiente: %{names}"
 msgid "upgrade pesque to restore it"
 msgstr "atualize o pesque pra restaurá-lo"
 
-#: lib/pesque/cli/status.ex:98
+#: lib/pesque/cli/status.ex:100
 #, elixir-autogen, elixir-format
 msgid "%{n} bytes"
 msgstr "%{n} bytes"
@@ -894,13 +894,13 @@ msgstr "Confira se tudo está acessível de fora:"
 msgid "Point this domain at the server, then add the handle record, and give DNS a few minutes to catch up:"
 msgstr "Aponte este domínio pro servidor, depois adicione o registro do handle e dê alguns minutos pro DNS propagar:"
 
-#: lib/pesque/cli/migrate.ex:68
+#: lib/pesque/cli/migrate.ex:71
 #, elixir-autogen, elixir-format
 msgid "a PLC operation code was emailed to %{handle}"
 msgstr "um código de operação PLC foi enviado por email pra %{handle}"
 
-#: lib/pesque/cli/status.ex:91
-#: lib/pesque/cli/status.ex:92
+#: lib/pesque/cli/status.ex:93
+#: lib/pesque/cli/status.ex:94
 #, elixir-autogen, elixir-format
 msgid "crawlers"
 msgstr "crawlers"
@@ -910,12 +910,12 @@ msgstr "crawlers"
 msgid "dry run: nothing has been restored"
 msgstr "simulação: nada foi restaurado"
 
-#: lib/pesque/cli/account.ex:177
+#: lib/pesque/cli/account.ex:201
 #, elixir-autogen, elixir-format
 msgid "dry run: nothing was deleted"
 msgstr "simulação: nada foi apagado"
 
-#: lib/pesque/cli/account.ex:457
+#: lib/pesque/cli/account.ex:493
 #, elixir-autogen, elixir-format
 msgid "firehose events already emitted survive this deletion"
 msgstr "os eventos de firehose já emitidos sobrevivem a esta exclusão"
@@ -925,49 +925,49 @@ msgstr "os eventos de firehose já emitidos sobrevivem a esta exclusão"
 msgid "if anything stops the swap, the previous state is left in the .old files"
 msgstr "se algo interromper a troca, o estado anterior fica nos arquivos .old"
 
-#: lib/pesque/cli/account.ex:430
-#: lib/pesque/cli/account.ex:450
+#: lib/pesque/cli/account.ex:466
+#: lib/pesque/cli/account.ex:486
 #, elixir-autogen, elixir-format
 msgid "no"
 msgstr "não"
 
-#: lib/pesque/cli/account.ex:435
+#: lib/pesque/cli/account.ex:471
 #, elixir-autogen, elixir-format
 msgid "no app passwords"
 msgstr "nenhuma app password"
 
-#: lib/pesque/cli/status.ex:91
+#: lib/pesque/cli/status.ex:93
 #, elixir-autogen, elixir-format
 msgid "none configured"
 msgstr "nenhum configurado"
 
-#: lib/pesque/cli/migrate.ex:70
+#: lib/pesque/cli/migrate.ex:73
 #, elixir-autogen, elixir-format
 msgid "run pesque migrate --plc-token <code> (or set MIGRATE_PLC_TOKEN) to finish"
 msgstr "rode pesque migrate --plc-token <código> (ou defina MIGRATE_PLC_TOKEN) pra terminar"
 
-#: lib/pesque/cli/status.ex:49
+#: lib/pesque/cli/status.ex:51
 #, elixir-autogen, elixir-format
 msgid "server"
 msgstr "servidor"
 
-#: lib/pesque/cli/account.ex:420
+#: lib/pesque/cli/account.ex:456
 #, elixir-autogen, elixir-format
 msgid "status must be active or deactivated"
 msgstr "status precisa ser active ou deactivated"
 
-#: lib/pesque/cli/status.ex:51
+#: lib/pesque/cli/status.ex:53
 #, elixir-autogen, elixir-format
 msgid "storage"
 msgstr "armazenamento"
 
-#: lib/pesque/cli/account.ex:446
+#: lib/pesque/cli/account.ex:482
 #, elixir-autogen, elixir-format
 msgid "this permanently deletes the account and its repo; it cannot be undone"
 msgstr "isto apaga permanentemente a conta e o repositório dela; não tem volta"
 
-#: lib/pesque/cli/account.ex:430
-#: lib/pesque/cli/account.ex:450
+#: lib/pesque/cli/account.ex:466
+#: lib/pesque/cli/account.ex:486
 #, elixir-autogen, elixir-format
 msgid "yes"
 msgstr "sim"
@@ -1002,7 +1002,7 @@ msgstr "este servidor já tem uma conta; o modo single serve exatamente uma"
 msgid "under multi a handle looks like <name>.%{domain}"
 msgstr "no modo multi, um handle tem a forma <name>.%{domain}"
 
-#: lib/pesque/cli/invite.ex:54
+#: lib/pesque/cli/invite.ex:75
 #, elixir-autogen, elixir-format
 msgid "under single there is no signup page; accounts are made with pesque account create"
 msgstr "no modo single não há página de cadastro; crie contas com pesque account create"
@@ -1046,3 +1046,8 @@ msgstr "a aplicação não pôde iniciar"
 #, elixir-autogen, elixir-format
 msgid "server settings live in pesque.conf; PDS_CONFIG only selects the file"
 msgstr "as configurações do servidor ficam em pesque.conf; PDS_CONFIG só seleciona o arquivo"
+
+#: lib/pesque/cli/status.ex:132
+#, elixir-autogen, elixir-format
+msgid "live node"
+msgstr "nó ativo"
