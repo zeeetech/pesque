@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.1](https://github.com/zeeetech/pesque/compare/pesque-v1.17.0...pesque-v1.17.1) (2026-12-04)
+
+
+### Performance Improvements
+
+* **runtime:** minimize memory for personal deployments ([f8e4ef2](https://github.com/zeeetech/pesque/commit/f8e4ef205a99ba59c666c466910ad5794d75a365))
+
 ## [1.17.0](https://github.com/zeeetech/pesque/compare/pesque-v1.16.0...pesque-v1.17.0) (2026-12-03)
 
 
