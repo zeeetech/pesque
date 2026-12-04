@@ -12,7 +12,9 @@ if config_env() == :dev do
 end
 
 if config_env() == :prod do
-  config :pesque, Pesque.Repo, pool_size: 4
+  config :pesque, Pesque.Repo,
+    pool_size: 2,
+    cache_size: -1_024
 
   config :pesque, PesqueWeb.Endpoint,
     http: [

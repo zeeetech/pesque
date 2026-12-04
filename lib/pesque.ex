@@ -78,29 +78,29 @@ defmodule Pesque do
   @doc """
   The largest repo importRepo accepts, in bytes.
 
-  100 MiB by default, which is a whole repo rather than one record and still a
+  50 MiB by default, which is a whole repo rather than one record and still a
   number an operator can size against. A CAR is read into memory to be decoded,
   so this is the bound on what one authenticated import can make this server
   allocate, and it is configurable for the same reason the blob cap is.
   """
   def repo_import_max_bytes,
-    do: Application.get_env(:pesque, :repo_import_max_bytes, 100 * 1024 * 1024)
+    do: Application.get_env(:pesque, :repo_import_max_bytes, 50 * 1024 * 1024)
 
-  @doc "Maximum combined getBlocks payload size, 50,000,000 bytes by default."
+  @doc "Maximum combined getBlocks payload size, 16 MiB by default."
   def sync_blocks_max_bytes,
-    do: Application.get_env(:pesque, :sync_blocks_max_bytes, 50_000_000)
+    do: Application.get_env(:pesque, :sync_blocks_max_bytes, 16 * 1024 * 1024)
 
-  @doc "Largest combined payload the firehose replays to one connection, 50 MiB by default."
+  @doc "Largest combined payload the firehose replays to one connection, 16 MiB by default."
   def firehose_replay_max_bytes,
-    do: Application.get_env(:pesque, :firehose_replay_max_bytes, 50 * 1024 * 1024)
+    do: Application.get_env(:pesque, :firehose_replay_max_bytes, 16 * 1024 * 1024)
 
-  @doc "Maximum pending live firehose frames per connection, 100 by default."
+  @doc "Maximum pending live firehose frames per connection, 32 by default."
   def firehose_pending_frame_limit,
-    do: Application.get_env(:pesque, :firehose_pending_frame_limit, 100)
+    do: Application.get_env(:pesque, :firehose_pending_frame_limit, 32)
 
-  @doc "Maximum pending live firehose frame bytes per connection, 50 MiB by default."
+  @doc "Maximum pending live firehose frame bytes per connection, 8 MiB by default."
   def firehose_pending_byte_limit,
-    do: Application.get_env(:pesque, :firehose_pending_byte_limit, 50 * 1024 * 1024)
+    do: Application.get_env(:pesque, :firehose_pending_byte_limit, 8 * 1024 * 1024)
 
   @doc "Maximum new firehose connections from one IP per minute."
   def firehose_connection_rate_limit,
@@ -112,7 +112,7 @@ defmodule Pesque do
 
   @doc "Maximum concurrent firehose connections across the server."
   def firehose_global_connection_limit,
-    do: Application.get_env(:pesque, :firehose_global_connection_limit, 64)
+    do: Application.get_env(:pesque, :firehose_global_connection_limit, 8)
 
   @doc """
   The operator's privacy policy URL, or "" when none is configured.
@@ -130,7 +130,7 @@ defmodule Pesque do
 
   @doc "Largest proxied response body accepted, in bytes."
   def proxy_response_limit,
-    do: Application.get_env(:pesque, :proxy_response_limit, 10 * 1024 * 1024)
+    do: Application.get_env(:pesque, :proxy_response_limit, 8 * 1024 * 1024)
 
   @doc """
   The https base URL permission sets are fetched from when they are not

@@ -173,21 +173,23 @@ data_dir = /data
 | `plc_directory` | `https://plc.directory` | Directory for newly minted `did:plc` accounts |
 | `lexicon_aggregator` | empty | HTTPS base URL for non-vendored permission sets |
 | `blob_upload_limit` | `5242880` (5 MiB) | Max `uploadBlob` size; advertised by `describeServer` |
-| `repo_import_limit` | `104857600` (100 MiB) | Max `importRepo` request body |
-| `sync_blocks_limit` | `50000000` (50,000,000 bytes) | Max combined `getBlocks` payload |
-| `firehose_replay_limit` | `52428800` (50 MiB) | Max replay event payload per connection |
-| `firehose_pending_frame_limit` | `100` | Pending live frames plus incoming frame per connection |
-| `firehose_pending_byte_limit` | `52428800` (50 MiB) | Pending live bytes plus incoming frame per connection |
+| `repo_import_limit` | `52428800` (50 MiB) | Max `importRepo` request body |
+| `sync_blocks_limit` | `16777216` (16 MiB) | Max combined `getBlocks` payload |
+| `firehose_replay_limit` | `16777216` (16 MiB) | Max replay event payload per connection |
+| `firehose_pending_frame_limit` | `32` | Pending live frames plus incoming frame per connection |
+| `firehose_pending_byte_limit` | `8388608` (8 MiB) | Pending live bytes plus incoming frame per connection |
 | `firehose_connection_rate_limit` | `5` | New `subscribeRepos` connections per IP per minute |
 | `firehose_ip_connection_limit` | `4` | Concurrent firehose connections per IP |
-| `firehose_global_connection_limit` | `64` | Concurrent firehose connections on the server |
+| `firehose_global_connection_limit` | `8` | Concurrent firehose connections on the server |
 | `proxy_timeout` | `15000` | Proxy call timeout before 504, in milliseconds |
-| `proxy_response_limit` | `10485760` (10 MiB) | Max proxied response body |
+| `proxy_response_limit` | `8388608` (8 MiB) | Max proxied response body |
 | `admin_dids` | empty | Comma-separated DIDs allowed to call `createInviteCodes` in `multi` |
 | `privacy_policy_url` | empty | Privacy page advertised by `describeServer`; unset omits it |
 | `terms_of_service_url` | empty | Terms page advertised by `describeServer`; unset omits it |
 
 Do not change `hostname` on a server with accounts: `did:web` is bound to it. Changing `handle_domain` does not rewrite stored handles. Run `pesque config validate` after config edits or release swaps; it uses the provider's validation and prints effective values.
+
+The release's `rel/vm.args.eex` favors low RAM for personal deployments: one scheduler of each type, aggressive carrier reclamation and full-sweep garbage collection. Production uses two SQLite connections with a 1 MiB page cache each. Raise these limits or relax the VM flags if larger repositories, more firehose consumers or heavier concurrency need more headroom.
 
 ## Create an account and verify
 

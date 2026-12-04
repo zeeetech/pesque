@@ -86,16 +86,16 @@ defmodule Pesque.Config do
     field :plc_directory, __MODULE__.URI, default: "https://plc.directory"
     field :lexicon_aggregator, __MODULE__.URI
     field :blob_upload_limit, :integer, default: 5_242_880
-    field :repo_import_limit, :integer, default: 104_857_600
-    field :sync_blocks_limit, :integer, default: 50_000_000
-    field :firehose_replay_limit, :integer, default: 52_428_800
-    field :firehose_pending_frame_limit, :integer, default: 100
-    field :firehose_pending_byte_limit, :integer, default: 52_428_800
+    field :repo_import_limit, :integer, default: 52_428_800
+    field :sync_blocks_limit, :integer, default: 16_777_216
+    field :firehose_replay_limit, :integer, default: 16_777_216
+    field :firehose_pending_frame_limit, :integer, default: 32
+    field :firehose_pending_byte_limit, :integer, default: 8_388_608
     field :firehose_connection_rate_limit, :integer, default: 5
     field :firehose_ip_connection_limit, :integer, default: 4
-    field :firehose_global_connection_limit, :integer, default: 64
+    field :firehose_global_connection_limit, :integer, default: 8
     field :proxy_timeout, :integer, default: 15_000
-    field :proxy_response_limit, :integer, default: 10_485_760
+    field :proxy_response_limit, :integer, default: 8_388_608
     field :admin_dids, {:array, :string}, default: []
     field :privacy_policy_url, __MODULE__.URI
     field :terms_of_service_url, __MODULE__.URI

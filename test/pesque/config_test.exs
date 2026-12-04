@@ -66,14 +66,16 @@ defmodule Pesque.ConfigTest do
       assert settings.handle_domain == "pds.example.com"
       assert settings.crawler == []
       assert settings.admin_dids == []
-      assert settings.sync_blocks_limit == 50_000_000
-      assert Config.source_config!(path)[:sync_blocks_max_bytes] == 50_000_000
-      assert settings.firehose_replay_limit == 52_428_800
-      assert settings.firehose_pending_frame_limit == 100
-      assert settings.firehose_pending_byte_limit == 52_428_800
+      assert settings.repo_import_limit == 52_428_800
+      assert settings.sync_blocks_limit == 16_777_216
+      assert Config.source_config!(path)[:sync_blocks_max_bytes] == 16_777_216
+      assert settings.firehose_replay_limit == 16_777_216
+      assert settings.firehose_pending_frame_limit == 32
+      assert settings.firehose_pending_byte_limit == 8_388_608
       assert settings.firehose_connection_rate_limit == 5
       assert settings.firehose_ip_connection_limit == 4
-      assert settings.firehose_global_connection_limit == 64
+      assert settings.firehose_global_connection_limit == 8
+      assert settings.proxy_response_limit == 8_388_608
     end
 
     test "configures the firehose replay byte budget" do
@@ -208,7 +210,7 @@ defmodule Pesque.ConfigTest do
       end)
 
       Application.delete_env(:pesque, :sync_blocks_max_bytes)
-      assert Pesque.sync_blocks_max_bytes() == 50_000_000
+      assert Pesque.sync_blocks_max_bytes() == 16_777_216
 
       Application.put_env(:pesque, :sync_blocks_max_bytes, 1234)
 
