@@ -221,7 +221,8 @@ defmodule Pesque.Backup do
   # Extraction lands inside the data directory, where the swap can rename.
   defp extract(archive, staged) do
     with :ok <- File.mkdir_p(staged),
-         :ok <- File.chmod(staged, 0o700) do
+         :ok <- File.chmod(staged, 0o700),
+         :ok <- check_archive_entries(archive, staged) do
       case :erl_tar.extract(String.to_charlist(archive), [
              :compressed,
              cwd: String.to_charlist(staged)
@@ -229,6 +230,87 @@ defmodule Pesque.Backup do
         :ok -> :ok
         {:error, reason} -> {:error, {:bad_archive, reason}}
       end
+    end
+  end
+
+  # An archive is attacker-controlled input, and the tar reader is happy to
+  # write outside the cwd for a name that climbs out or to create a symlink
+  # that later members follow. Every entry is checked before the first byte
+  # is extracted: only regular files and directories, only relative names
+  # that stay inside the staging directory.
+  defp check_archive_entries(archive, staged) do
+    case :erl_tar.table(String.to_charlist(archive), [:compressed, :verbose]) do
+      {:ok, entries} ->
+        staged = Path.expand(staged)
+
+        Enum.reduce_while(entries, :ok, fn entry, :ok ->
+          case safe_entry(entry, staged) do
+            :ok -> {:cont, :ok}
+            {:error, name} -> {:halt, {:error, {:bad_archive, {:unsafe_entry, name}}}}
+          end
+        end)
+
+      {:error, reason} ->
+        {:error, {:bad_archive, reason}}
+    end
+  rescue
+    error -> {:error, {:bad_archive, Exception.message(error)}}
+  end
+
+  defp safe_entry({name, type, _size, _mtime, _mode, _uid, _gid}, staged)
+       when type in [:regular, :directory] do
+    with {:ok, name} <- entry_name(name),
+         :ok <- check_entry_name(name),
+         :ok <- check_entry_path(name, staged) do
+      :ok
+    end
+  end
+
+  defp safe_entry({name, _type, _size, _mtime, _mode, _uid, _gid}, _staged),
+    do: {:error, entry_name!(name)}
+
+  defp safe_entry(entry, _staged), do: {:error, inspect(entry)}
+
+  defp entry_name(name) when is_list(name) do
+    {:ok, List.to_string(name)}
+  rescue
+    _ -> {:error, inspect(name)}
+  end
+
+  defp entry_name(name), do: {:error, inspect(name)}
+
+  defp entry_name!(name) do
+    case entry_name(name) do
+      {:ok, name} -> name
+      {:error, inspected} -> inspected
+    end
+  end
+
+  defp check_entry_name(""), do: {:error, ""}
+
+  defp check_entry_name(name) do
+    cond do
+      String.starts_with?(name, ["/", "\\"]) ->
+        {:error, name}
+
+      String.contains?(name, <<0>>) ->
+        {:error, name}
+
+      Enum.any?(Path.split(name), &(&1 in ["..", "/"])) ->
+        {:error, name}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp check_entry_path(name, staged) do
+    expanded = Path.expand(name, staged)
+
+    if expanded == staged or String.starts_with?(expanded, staged <> "/") do
+      :ok
+    else
+      {:error, name}
     end
   end
 

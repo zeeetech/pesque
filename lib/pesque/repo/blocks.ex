@@ -130,15 +130,23 @@ defmodule Pesque.Repo.Blocks do
   CID. Answers the number of rows deleted.
   """
   def sweep_blocks!(did) do
-    blocks = blocks_map(did)
+    {:ok, count} =
+      Repo.transaction(
+        fn ->
+          blocks = blocks_map(did)
 
-    case SQLite.get_meta("root:" <> did) do
-      nil ->
-        0
+          case SQLite.get_meta("root:" <> did) do
+            nil ->
+              0
 
-      root ->
-        walk(MapSet.new([SQLite.get_meta("commit:" <> did)]), blocks, [root], did)
-    end
+            root ->
+              walk(MapSet.new([SQLite.get_meta("commit:" <> did)]), blocks, [root], did)
+          end
+        end,
+        mode: :immediate
+      )
+
+    count
   end
 
   defp walk(marked, blocks, [cid | queue], did) do

@@ -125,41 +125,66 @@ defmodule Pesque.EventReaper do
   end
 
   defp reap_orphaned_blobs(cutoff) do
-    referenced =
-      RepoStore.all_records_with_data()
-      |> Enum.reduce(MapSet.new(), fn record, acc ->
-        Enum.reduce(Blob.refs_in_record(record.data), acc, fn cid, acc ->
-          MapSet.put(acc, {record.did, cid})
+    case delete_orphaned_blob_rows(cutoff) do
+      {:ok, deleted} ->
+        Enum.reduce(deleted, 0, fn blob, count ->
+          case delete_orphaned_blob_file(blob) do
+            :ok ->
+              count + 1
+
+            {:error, reason} ->
+              Logger.warning("could not reap orphaned blob file",
+                did: blob.did,
+                cid: blob.cid,
+                reason: inspect(reason)
+              )
+
+              count
+          end
         end)
-      end)
 
-    RepoStore.blobs_before(cutoff)
-    |> Enum.reject(&MapSet.member?(referenced, {&1.did, &1.cid}))
-    |> Enum.reduce(0, fn blob, count ->
-      case delete_orphaned_blob(blob) do
-        :ok ->
-          count + 1
-
-        {:error, reason} ->
-          Logger.warning("could not reap orphaned blob",
-            did: blob.did,
-            cid: blob.cid,
-            reason: inspect(reason)
-          )
-
-          count
-      end
-    end)
+      {:error, reason} ->
+        Logger.warning("could not reap orphaned blobs", reason: inspect(reason))
+        0
+    end
   end
 
-  defp delete_orphaned_blob(%{did: did, cid: cid_string}) do
+  # Reads the references and the aged blob rows, and deletes the rows no
+  # record names, in one immediate transaction. A writer that commits a
+  # record referencing a blob cannot land between the read and the delete,
+  # and a row delete SQLite refuses rolls back every other row with it.
+  defp delete_orphaned_blob_rows(cutoff) do
+    Repo.transaction(
+      fn ->
+        referenced =
+          RepoStore.all_records_with_data()
+          |> Enum.reduce(MapSet.new(), fn record, acc ->
+            Enum.reduce(Blob.refs_in_record(record.data), acc, fn cid, acc ->
+              MapSet.put(acc, {record.did, cid})
+            end)
+          end)
+
+        RepoStore.blobs_before(cutoff)
+        |> Enum.reject(&MapSet.member?(referenced, {&1.did, &1.cid}))
+        |> Enum.filter(fn blob ->
+          case RepoStore.delete_blob(blob.did, blob.cid) do
+            {1, _} -> true
+            {0, _} -> false
+          end
+        end)
+      end,
+      mode: :immediate
+    )
+  rescue
+    error in Exqlite.Error -> {:error, error}
+  end
+
+  # Only after the transaction commits: a file is never unlinked unless the
+  # row that served it was actually deleted and committed.
+  defp delete_orphaned_blob_file(%{did: did, cid: cid_string}) do
     with {:ok, cid} <- Blob.parse_cid(cid_string),
-         :ok <- Blob.delete_file(did, cid),
-         {1, _} <- RepoStore.delete_blob(did, cid_string) do
+         :ok <- Blob.delete_file(did, cid) do
       :ok
-    else
-      {0, _} -> :ok
-      {:error, reason} -> {:error, reason}
     end
   end
 

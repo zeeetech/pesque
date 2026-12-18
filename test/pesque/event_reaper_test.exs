@@ -154,6 +154,92 @@ defmodule Pesque.EventReaperTest do
     refute File.exists?(Blob.path(ctx.alice.did, orphan))
   end
 
+  # The record still reaches the blob, so neither the row that serves it nor
+  # the file behind the row may go: a reader asking for that record gets the
+  # blob it names.
+  test "an old blob a current record references keeps its row and file", ctx do
+    now = now()
+    {cid, cid_struct} = upload_blob(ctx.alice.did, "old-referenced")
+    age_blob(ctx.alice.did, cid, older(now, 25 * 60 * 60))
+
+    data =
+      CBOR.encode(%{
+        "$type" => "app.bsky.feed.post",
+        "embed" => %{
+          "images" => [
+            %{"image" => %{"$type" => "blob", "ref" => cid_struct, "mimeType" => "image/png"}}
+          ]
+        }
+      })
+
+    RepoStore.put_record!(
+      ctx.alice.did,
+      "app.bsky.feed.post",
+      "old-blob-reference",
+      CID.to_string(CID.from_data(data)),
+      data
+    )
+
+    assert {:ok, %{blobs: 0}} = Pesque.EventReaper.sweep(now)
+
+    assert RepoStore.get_blob(ctx.alice.did, cid)
+    assert File.exists?(Blob.path(ctx.alice.did, cid_struct))
+  end
+
+  # The row is the authority: a file with no row cannot be deleted by the
+  # blob reap, because the reap only ever visits blobs it read a row for.
+  test "a sweep leaves a blob file whose row is already gone", ctx do
+    now = now()
+    {cid, cid_struct} = upload_blob(ctx.alice.did, "rowless")
+    path = Blob.path(ctx.alice.did, cid_struct)
+
+    assert {1, _} = RepoStore.delete_blob(ctx.alice.did, cid)
+
+    assert {:ok, %{blobs: 0}} = Pesque.EventReaper.sweep(now)
+
+    refute RepoStore.get_blob(ctx.alice.did, cid)
+    assert File.exists?(path)
+  end
+
+  # Unlinking first turns a refused row delete into a lost file: the row is
+  # still there and every read of it now misses. Refusing the delete in the
+  # database makes that ordering visible without a second connection.
+  test "a blob row delete the database refuses leaves the file on disk", ctx do
+    now = now()
+    {cid, cid_struct} = upload_blob(ctx.alice.did, "guarded")
+    age_blob(ctx.alice.did, cid, older(now, 25 * 60 * 60))
+    path = Blob.path(ctx.alice.did, cid_struct)
+
+    assert File.exists?(path)
+
+    trigger = "reaper_blob_guard_#{System.unique_integer([:positive])}"
+
+    Repo.query!("""
+    CREATE TRIGGER #{trigger}
+    BEFORE DELETE ON blobs
+    BEGIN
+      SELECT RAISE(ABORT, 'blob row delete refused');
+    END
+    """)
+
+    on_exit(fn ->
+      try do
+        Repo.query!("DROP TRIGGER IF EXISTS #{trigger}")
+      rescue
+        _ -> :ok
+      end
+    end)
+
+    try do
+      Pesque.EventReaper.sweep(now)
+    rescue
+      _ -> :ok
+    end
+
+    assert RepoStore.get_blob(ctx.alice.did, cid)
+    assert File.exists?(path)
+  end
+
   defp age_all_events do
     old = DateTime.add(DateTime.utc_now(), -8, :day) |> DateTime.truncate(:second)
     Repo.update_all(Event, set: [inserted_at: old])

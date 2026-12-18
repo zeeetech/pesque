@@ -136,6 +136,109 @@ defmodule Pesque.BlockSweepTest do
     assert RepoStore.get_record(ctx.alice.did, "app.bsky.feed.post", "1")
   end
 
+  # The sweep deletes the unreachable blocks of one snapshot in chunks. If a
+  # later chunk fails, every earlier deletion has to roll back with it or the
+  # repo is left in a state no single read ever observed. A trigger that
+  # refuses one row in the second chunk makes that partial commit visible.
+  test "a sweep that fails partway rolls back every deletion", ctx do
+    junk =
+      Map.new(1..501, fn i ->
+        cid = "bafyreisweep" <> String.pad_leading(Integer.to_string(i), 4, "0") <> unique("x")
+        {cid, <<i::16>>}
+      end)
+
+    RepoStore.insert_blocks!(ctx.alice.did, junk)
+
+    junk_cids = MapSet.new(Map.keys(junk))
+
+    ordered =
+      ctx.alice.did
+      |> RepoStore.blocks_map()
+      |> Map.keys()
+      |> Enum.filter(&MapSet.member?(junk_cids, &1))
+
+    assert length(ordered) == 501
+
+    # Map iteration order is the order the sweep chunks in: the first chunk
+    # commits (or used to), and this key is in the second.
+    trigger_cid = Enum.at(ordered, 500)
+    trigger = "blocks_sweep_guard_#{System.unique_integer([:positive])}"
+
+    Repo.query!("""
+    CREATE TRIGGER #{trigger}
+    BEFORE DELETE ON blocks
+    WHEN OLD.did = '#{ctx.alice.did}' AND OLD.cid = '#{trigger_cid}'
+    BEGIN
+      SELECT RAISE(ABORT, 'sweep atomicity guard');
+    END
+    """)
+
+    on_exit(fn ->
+      try do
+        Repo.query!("DROP TRIGGER IF EXISTS #{trigger}")
+      rescue
+        _ -> :ok
+      end
+    end)
+
+    before = RepoStore.block_count(ctx.alice.did)
+
+    try do
+      RepoStore.sweep_blocks!(ctx.alice.did)
+    rescue
+      _ -> :ok
+    end
+
+    assert RepoStore.block_count(ctx.alice.did) == before,
+           "blocks deleted before the failure were committed"
+  end
+
+  # Commits are serialized through RepoServer, but the sweep is not: it has
+  # to tolerate a commit landing while it runs and never collect anything the
+  # winning head reaches.
+  test "a sweep racing commits never removes a block the final head reaches", ctx do
+    writer =
+      Task.async(fn ->
+        for i <- 1..12 do
+          {:ok, _} =
+            RepoServer.create_record(
+              ctx.alice_repo,
+              "app.bsky.feed.post",
+              Integer.to_string(i),
+              post("race #{i}")
+            )
+
+          Process.sleep(2)
+        end
+
+        :ok
+      end)
+
+    sweeper =
+      Task.async(fn ->
+        for _ <- 1..8 do
+          RepoStore.sweep_blocks!(ctx.alice.did)
+          Process.sleep(1)
+        end
+
+        :ok
+      end)
+
+    assert :ok = Task.await(writer, 60_000)
+    assert :ok = Task.await(sweeper, 60_000)
+
+    stored = Map.new(RepoStore.blocks_for(ctx.alice.did), &{&1.cid, &1.data})
+    marked = reachable(stored, RepoStore.get_meta("root:" <> ctx.alice.did))
+
+    assert Enum.all?(marked, &Map.has_key?(stored, &1)), "a reachable block was swept"
+
+    assert RepoStore.get_block(ctx.alice.did, RepoStore.get_meta("commit:" <> ctx.alice.did))
+
+    for i <- 1..12 do
+      assert RepoStore.get_record(ctx.alice.did, "app.bsky.feed.post", Integer.to_string(i))
+    end
+  end
+
   test "delete_events_before drops events older than the cutoff and keeps the rest", ctx do
     {:ok, _} = RepoServer.create_record(ctx.alice_repo, "app.bsky.feed.post", "1", post("one"))
 

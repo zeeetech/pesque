@@ -175,6 +175,53 @@ defmodule Pesque.BackupTest do
     assert Path.wildcard(Path.join(target, ".pesque-restore-*")) == []
   end
 
+  # An archive is attacker-controlled input, so a member name must never be
+  # allowed to climb out of the staging directory during extraction.
+  test "restore refuses a path traversal entry and writes nothing outside staging" do
+    target = fresh_dir("pesque-backup-slip-traversal")
+    archive = malicious_archive([{"keys/../../escape.txt", "escaped", "0", ""}])
+
+    assert {:error, {:bad_archive, _}} = Backup.restore(target, archive)
+
+    refute File.exists?(Path.join(target, "escape.txt"))
+    assert Path.wildcard(Path.join(target, ".pesque-restore-*")) == []
+  end
+
+  # Catching the leading slash before extraction is the only way to keep a
+  # member named "/tmp/..." from being treated as a path on the host.
+  test "restore refuses an absolute-path entry and never writes it to the host" do
+    resolved =
+      Path.join(System.tmp_dir!(), "pesque_tar_slip_#{System.unique_integer([:positive])}.txt")
+
+    on_exit(fn -> File.rm(resolved) end)
+
+    target = fresh_dir("pesque-backup-slip-absolute")
+    archive = malicious_archive([{resolved, "absolute", "0", ""}])
+
+    assert {:error, {:bad_archive, _}} = Backup.restore(target, archive)
+
+    refute File.exists?(resolved)
+    refute File.exists?(Path.join(target, "pesque.db"))
+    assert Path.wildcard(Path.join(target, ".pesque-restore-*")) == []
+  end
+
+  # A relative symlink is not caught by the tar reader's own checks, so the
+  # restore has to refuse the archive before any of it reaches the data dir.
+  test "restore refuses a symlink entry and leaves the data directory untouched" do
+    target = fresh_dir("pesque-backup-slip-symlink")
+    File.write!(Path.join(target, "server.secret"), "original-secret")
+    File.write!(Path.join(target, "sentinel"), "still-here")
+
+    archive = malicious_archive([{"keys/link", "", "2", "../outside"}])
+
+    assert {:error, {:bad_archive, _}} = Backup.restore(target, archive)
+
+    assert File.read!(Path.join(target, "server.secret")) == "original-secret"
+    assert File.read!(Path.join(target, "sentinel")) == "still-here"
+    refute File.exists?(Path.join(target, "keys"))
+    assert Path.wildcard(Path.join(target, ".pesque-restore-*")) == []
+  end
+
   test "restore refuses while another connection holds the write lock", %{dir: dir, out: out} do
     {:ok, archive} = Backup.create(dir, out)
 
@@ -209,6 +256,74 @@ defmodule Pesque.BackupTest do
   end
 
   defp db_path(dir), do: Path.join(dir, "pesque.db")
+
+  # Builds a real gzipped tar with valid backup members plus whichever
+  # hostile entry the test supplies. The tar writer is hand-rolled so a
+  # member can be named anything an attacker could put in an archive.
+  defp malicious_archive(extra_entries) do
+    archive = Path.join(fresh_dir("pesque-backup-slip-src"), "archive.tar.gz")
+
+    manifest = JSON.encode!(%{"format" => "pesque-backup", "version" => 1})
+
+    entries =
+      [
+        {"manifest.json", manifest, "0", ""},
+        {"pesque.db", "not a real database", "0", ""},
+        {"server.secret", "archived-secret", "0", ""},
+        {"keys/signing.key", "archived-key", "0", ""},
+        {"blobs/keep", "archived-blob", "0", ""}
+      ] ++ extra_entries
+
+    body = entries |> Enum.map(&tar_entry/1) |> IO.iodata_to_binary()
+    File.write!(archive, :zlib.gzip(body <> :binary.copy(<<0>>, 1024)))
+    archive
+  end
+
+  defp tar_entry({name, body, type, link}) do
+    size = byte_size(body)
+    padding = rem(512 - rem(size, 512), 512)
+
+    tar_header(name, size, type, link) <> body <> :binary.copy(<<0>>, padding)
+  end
+
+  defp tar_header(name, size, type, link) do
+    header =
+      tart_field(name, 100) <>
+        tart_field("0000644", 8) <>
+        tart_field("0000000", 8) <>
+        tart_field("0000000", 8) <>
+        tart_field("0000000" <> Integer.to_string(size, 8), 12) <>
+        tart_field("00000000000", 12) <>
+        tart_field("        ", 8) <>
+        tart_field(type, 1) <>
+        tart_field(link, 100) <>
+        tart_field("ustar", 6) <>
+        tart_field("00", 2) <>
+        tart_field("", 32) <>
+        tart_field("", 32) <>
+        tart_field("", 8) <>
+        tart_field("", 8) <>
+        tart_field("", 155) <>
+        tart_field("", 12)
+
+    checksum = header |> :binary.bin_to_list() |> Enum.sum()
+    checksum = tart_field(String.pad_leading(Integer.to_string(checksum, 8), 7, "0"), 8)
+
+    binary_part(header, 0, 148) <> checksum <> binary_part(header, 156, byte_size(header) - 156)
+  end
+
+  defp tart_field(value, width) do
+    binary = IO.iodata_to_binary(value)
+
+    binary =
+      if byte_size(binary) > width do
+        binary_part(binary, 0, width)
+      else
+        binary
+      end
+
+    binary <> :binary.copy(<<0>>, width - byte_size(binary))
+  end
 
   # Registered for cleanup where it is created, so no test leaves a
   # pesque-backup-* directory behind in the tmp dir.
