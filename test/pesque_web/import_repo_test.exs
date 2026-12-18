@@ -10,13 +10,17 @@ defmodule PesqueWeb.ImportRepoTest do
 
   use PesqueWeb.ConnCase, async: false
 
+  import Bitwise
+
   alias Pesque.Accounts
   alias Pesque.Car
   alias Pesque.CBOR
   alias Pesque.CID
   alias Pesque.Lexicon
+  alias Pesque.Mst
   alias Pesque.RepoImport
   alias Pesque.RepoStore
+  alias Pesque.Tid
 
   @import "/xrpc/com.atproto.repo.importRepo"
 
@@ -137,6 +141,59 @@ defmodule PesqueWeb.ImportRepoTest do
     assert records(ctx.alice.did)["1"]["text"] == "one"
   end
 
+  # An import is a repo, not a bag of blocks: a CAR may carry anything, and
+  # only what the commit's tree reaches belongs in the imported repo.
+  test "an import stores only the blocks its tree reaches", ctx do
+    write_post(ctx.alice, ctx.token, "reachable", "1")
+    car = export(ctx.alice.did)
+    assert {:ok, imported} = Car.decode_repo(car)
+
+    {roots, blocks} = Car.decode(car)
+    junk = CBOR.encode(%{"junk" => "not referenced by the tree"})
+    junk_cid = CID.from_data(junk)
+    car_with_junk = Car.encode(roots, Map.put(blocks, junk_cid, junk))
+
+    conn = import_repo(ctx.token, car_with_junk)
+
+    assert conn.status == 200
+    assert JSON.decode!(conn.resp_body) == %{}
+    refute RepoStore.get_block(ctx.alice.did, CID.to_string(junk_cid))
+
+    reachable =
+      walk_blocks(imported.blocks, [CID.to_string(imported.commit["data"])], MapSet.new())
+
+    for cid <- reachable do
+      assert RepoStore.get_block(ctx.alice.did, cid),
+             "expected reachable block #{cid} to be stored"
+    end
+
+    assert RepoStore.get_block(ctx.alice.did, RepoStore.get_meta("commit:" <> ctx.alice.did))
+  end
+
+  # A rev is a timestamp, not a sequence: seeding the local counter from the
+  # imported head is what keeps the next commit newer than the one it replaced.
+  test "an imported future rev makes the next local rev strictly newer", ctx do
+    write_post(ctx.alice, ctx.token, "one", "1")
+    car = export(ctx.alice.did)
+    {[head_cid], blocks} = Car.decode(car)
+    head = CBOR.decode!(Map.fetch!(blocks, head_cid))
+
+    # Ten seconds out: far enough that a rev taken from the local clock now
+    # would still sort before it.
+    future_base = (System.system_time(:microsecond) + 10_000_000) <<< 10
+    {future_rev, _future_int} = Tid.next(future_base, 0)
+    assert future_rev > head["rev"]
+
+    future_bytes = CBOR.encode(Map.put(head, "rev", future_rev))
+    future_cid = CID.from_data(future_bytes)
+    blocks = Map.put(blocks, future_cid, future_bytes)
+
+    assert import_repo(ctx.token, Car.encode([future_cid], blocks)).status == 200
+
+    local_rev = RepoStore.get_meta("rev:" <> ctx.alice.did)
+    assert local_rev > future_rev
+  end
+
   test "a malformed CAR is refused and leaves the repo untouched", ctx do
     write_post(ctx.alice, ctx.token, "one", "1")
     before = records(ctx.alice.did)
@@ -221,6 +278,31 @@ defmodule PesqueWeb.ImportRepoTest do
     {header, rest} = CBOR.decode(frame)
     {body, ""} = CBOR.decode(rest)
     {header, body}
+  end
+
+  # Every block the imported tree reaches: MST nodes and, because an entry's
+  # "v" is one of Mst.children/1's links, the record blocks too. The imported
+  # head commit is not reached from its own tree and is not part of this set.
+  defp walk_blocks(_blocks, [], seen), do: seen
+
+  defp walk_blocks(blocks, [cid | rest], seen) do
+    if MapSet.member?(seen, cid) do
+      walk_blocks(blocks, rest, seen)
+    else
+      children =
+        case Map.fetch(blocks, cid) do
+          {:ok, data} ->
+            case Mst.children(data) do
+              {:ok, children} -> children
+              :error -> []
+            end
+
+          :error ->
+            []
+        end
+
+      walk_blocks(blocks, children ++ rest, MapSet.put(seen, cid))
+    end
   end
 
   defp write_post(user, token, text, rkey) do

@@ -41,9 +41,10 @@ defmodule Pesque.CBORTest do
     assert CBOR.encode(-500) == <<0x39, 0x01, 0xF3>>
   end
 
-  test "encodes floats as 64 bit" do
-    assert CBOR.encode(1.5) == <<0xFB, 0x3F, 0xF8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00>>
-    assert CBOR.encode(0.0) == <<0xFB, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00>>
+  test "encode rejects floats" do
+    # DAG-CBOR bans floats, so a term carrying one is not encodable.
+    assert_raise ArgumentError, fn -> CBOR.encode(1.5) end
+    assert_raise ArgumentError, fn -> CBOR.encode(0.0) end
   end
 
   test "encodes text strings and byte strings distinctly" do
@@ -69,7 +70,6 @@ defmodule Pesque.CBORTest do
           65_536,
           4_294_967_296,
           0xFFFF_FFFF_FFFF_FFFF,
-          1.5,
           "hi",
           %Bytes{data: <<1, 2, 3>>},
           %Bytes{data: <<0xFF, 0xFE>>},
@@ -145,6 +145,22 @@ defmodule Pesque.CBORTest do
       assert_raise ArgumentError, "invalid UTF-8 in text string", fn ->
         CBOR.decode!(<<0x62, 0xFF, 0xFE>>)
       end
+    end
+
+    test "rejects nesting deeper than 64 levels" do
+      nested = :binary.copy(<<0x81>>, 80) <> <<0x00>>
+
+      outcome =
+        try do
+          case CBOR.decode(nested) do
+            {:error, _reason} = error -> error
+            {_term, _rest} -> :decoded
+          end
+        rescue
+          ArgumentError -> :raised
+        end
+
+      assert outcome == :raised or match?({:error, _}, outcome)
     end
   end
 end

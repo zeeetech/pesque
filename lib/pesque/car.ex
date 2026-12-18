@@ -13,6 +13,8 @@ defmodule Pesque.Car do
   alias Pesque.CID
   alias Pesque.Varint
 
+  @max_mst_depth 64
+
   @doc "roots: list of %CID{}. blocks: %{(%CID{}) => binary}. Returns iodata-ready binary."
   def encode(roots, blocks) when is_list(roots) and is_map(blocks) do
     IO.iodata_to_binary(Enum.to_list(stream(roots, sort(blocks))))
@@ -104,6 +106,7 @@ defmodule Pesque.Car do
     {roots, blocks} = decode(car)
 
     with {:ok, commit_cid} <- import_root(roots),
+         :ok <- verify_blocks(blocks),
          {:ok, commit} <- import_commit(blocks, commit_cid),
          {:ok, entries} <- import_entries(blocks, commit["data"]),
          {:ok, records} <- import_records(blocks, entries) do
@@ -126,6 +129,19 @@ defmodule Pesque.Car do
   defp import_root([%CID{} = cid]), do: {:ok, cid}
   defp import_root(_roots), do: {:error, :invalid_car}
 
+  # A CID is only an address if its bytes actually hash to it. Every block in
+  # the CAR is checked, including blocks the tree never reaches, so a tampered
+  # payload cannot ride along unnoticed.
+  defp verify_blocks(blocks) do
+    Enum.reduce_while(blocks, :ok, fn {cid, bytes}, :ok ->
+      if CID.from_data(bytes, cid.codec) == cid do
+        {:cont, :ok}
+      else
+        {:halt, {:error, :invalid_car}}
+      end
+    end)
+  end
+
   # The root has to be in the CAR and has to be a commit. The tree a repo is
   # read from is the commit's own `data`, not anything the header declares, so
   # a CAR whose root is some other block has nothing to walk.
@@ -143,7 +159,7 @@ defmodule Pesque.Car do
   end
 
   defp import_entries(blocks, %CID{} = root) do
-    with {:ok, entries} <- walk(blocks, root, []) do
+    with {:ok, entries} <- walk(blocks, root, [], MapSet.new(), 0) do
       {:ok, Map.new(entries)}
     end
   end
@@ -176,42 +192,57 @@ defmodule Pesque.Car do
   # The tree as stored, walked from its root. The node shape is the one Mst
   # writes: a left subtree, then entries carrying a prefix-compressed key, the
   # subtree to the entry's right, and the record CID the entry points at.
-  defp walk(blocks, %CID{} = cid, acc) do
-    case Map.fetch(blocks, cid) do
-      {:ok, bytes} -> walk_node(blocks, CBOR.decode!(bytes), acc)
-      :error -> {:error, :invalid_car}
+  defp walk(blocks, %CID{} = cid, acc, visited, depth) do
+    cond do
+      depth > @max_mst_depth ->
+        {:error, :invalid_car}
+
+      MapSet.member?(visited, cid) ->
+        {:error, :invalid_car}
+
+      true ->
+        case Map.fetch(blocks, cid) do
+          {:ok, bytes} ->
+            walk_node(blocks, CBOR.decode!(bytes), acc, MapSet.put(visited, cid), depth)
+
+          :error ->
+            {:error, :invalid_car}
+        end
     end
   end
 
-  defp walk_node(blocks, %{"l" => left, "e" => entries} = node, acc) do
-    if Map.has_key?(node, "$type") do
-      {:ok, acc}
-    else
-      with {:ok, acc} <- walk_child(blocks, left, acc) do
-        walk_entries(blocks, entries, "", acc)
+  defp walk_node(blocks, %{"l" => left, "e" => entries} = node, acc, visited, depth) do
+    if is_list(entries) and not Map.has_key?(node, "$type") do
+      with {:ok, acc} <- walk_child(blocks, left, acc, visited, depth + 1) do
+        walk_entries(blocks, entries, "", acc, visited, depth)
       end
+    else
+      {:error, :invalid_car}
     end
   end
 
-  defp walk_node(_blocks, _other, acc), do: {:ok, acc}
+  defp walk_node(_blocks, _other, _acc, _visited, _depth), do: {:error, :invalid_car}
 
-  defp walk_entries(_blocks, [], _last, acc), do: {:ok, acc}
+  defp walk_entries(_blocks, [], _last, acc, _visited, _depth), do: {:ok, acc}
 
-  defp walk_entries(blocks, [entry | rest], last, acc) do
+  defp walk_entries(blocks, [entry | rest], last, acc, visited, depth) do
     with %{"k" => %CBOR.Bytes{data: suffix}, "p" => shared, "t" => tree, "v" => %CID{} = value} <-
            entry,
-         true <- is_integer(shared) and shared >= 0 do
-      key = binary_part(last, 0, min(shared, byte_size(last))) <> suffix
+         true <- is_integer(shared) and shared >= 0 and shared <= byte_size(last) do
+      key = binary_part(last, 0, shared) <> suffix
 
-      with {:ok, acc} <- walk_child(blocks, tree, [{key, value} | acc]) do
-        walk_entries(blocks, rest, key, acc)
+      with {:ok, acc} <- walk_child(blocks, tree, [{key, value} | acc], visited, depth + 1) do
+        walk_entries(blocks, rest, key, acc, visited, depth)
       end
     else
       _other -> {:error, :invalid_car}
     end
   end
 
-  defp walk_child(_blocks, nil, acc), do: {:ok, acc}
-  defp walk_child(blocks, %CID{} = cid, acc), do: walk(blocks, cid, acc)
-  defp walk_child(_blocks, _other, _acc), do: {:error, :invalid_car}
+  defp walk_child(_blocks, nil, acc, _visited, _depth), do: {:ok, acc}
+
+  defp walk_child(blocks, %CID{} = cid, acc, visited, depth),
+    do: walk(blocks, cid, acc, visited, depth)
+
+  defp walk_child(_blocks, _other, _acc, _visited, _depth), do: {:error, :invalid_car}
 end

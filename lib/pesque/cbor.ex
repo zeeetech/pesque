@@ -5,7 +5,7 @@ defmodule Pesque.CBOR do
   Data model mapping:
     nil / true / false        -> simple values
     integer                   -> major types 0/1 (uint64 range only)
-    float                     -> 64-bit float (0xFB)
+    float                     -> rejected (DAG-CBOR bans floats)
     binary (valid UTF-8)      -> text string
     %Pesque.CBOR.Bytes{}      -> byte string
     list                      -> array
@@ -14,6 +14,8 @@ defmodule Pesque.CBOR do
   """
 
   alias Pesque.CID
+
+  @max_depth 64
 
   defmodule Bytes do
     @moduledoc "Explicit wrapper for CBOR byte strings."
@@ -39,7 +41,9 @@ defmodule Pesque.CBOR do
   defp enc(int) when is_integer(int) and int >= 0, do: head(0, int)
   defp enc(int) when is_integer(int) and int < 0, do: head(1, -1 - int)
 
-  defp enc(float) when is_float(float), do: <<0xFB, float::float-64>>
+  defp enc(float) when is_float(float) do
+    raise ArgumentError, "floats are not allowed in DAG-CBOR"
+  end
 
   defp enc(bin) when is_binary(bin) do
     if !String.valid?(bin), do: raise(ArgumentError, "text strings must be valid UTF-8")
@@ -74,25 +78,25 @@ defmodule Pesque.CBOR do
   defp head(_mt, n), do: raise(ArgumentError, "out of uint64 range: #{n}")
 
   @doc "Decodes one item. Returns {term, rest}."
-  def decode(bin), do: dec(bin)
+  def decode(bin), do: dec(bin, 0)
 
   @doc "Decodes exactly one item and requires the input to be fully consumed."
   def decode!(bin) do
-    {term, ""} = dec(bin)
+    {term, ""} = dec(bin, 0)
     term
   end
 
-  defp dec(<<7::3, 20::5, rest::binary>>), do: {false, rest}
-  defp dec(<<7::3, 21::5, rest::binary>>), do: {true, rest}
-  defp dec(<<7::3, 22::5, rest::binary>>), do: {nil, rest}
-  defp dec(<<7::3, 26::5, f::float-32, rest::binary>>), do: {f, rest}
-  defp dec(<<7::3, 27::5, f::float-64, rest::binary>>), do: {f, rest}
+  defp dec(<<7::3, 20::5, rest::binary>>, _depth), do: {false, rest}
+  defp dec(<<7::3, 21::5, rest::binary>>, _depth), do: {true, rest}
+  defp dec(<<7::3, 22::5, rest::binary>>, _depth), do: {nil, rest}
+  defp dec(<<7::3, 26::5, f::float-32, rest::binary>>, _depth), do: {f, rest}
+  defp dec(<<7::3, 27::5, f::float-64, rest::binary>>, _depth), do: {f, rest}
 
-  defp dec(<<7::3, 25::5, _rest::binary>>) do
+  defp dec(<<7::3, 25::5, _rest::binary>>, _depth) do
     raise ArgumentError, "16-bit floats are not valid DAG-CBOR"
   end
 
-  defp dec(<<mt::3, ai::5, rest::binary>>) when mt in 0..6 do
+  defp dec(<<mt::3, ai::5, rest::binary>>, depth) when mt in 0..6 do
     {n, rest} = arg(ai, rest)
 
     case mt do
@@ -116,15 +120,15 @@ defmodule Pesque.CBOR do
         {data, tail}
 
       4 ->
-        dec_list(n, rest, [])
+        dec_list(n, rest, [], next_depth(depth))
 
       5 ->
-        dec_map(n, rest, %{})
+        dec_map(n, rest, %{}, next_depth(depth))
 
       6 ->
         if n != 42, do: raise(ArgumentError, "unsupported tag: #{n}")
 
-        case dec(rest) do
+        case dec(rest, next_depth(depth)) do
           {%Bytes{data: <<0, cid_bytes::binary>>}, tail} ->
             {CID.from_bytes(cid_bytes), tail}
 
@@ -134,25 +138,31 @@ defmodule Pesque.CBOR do
     end
   end
 
-  defp dec_list(0, rest, acc), do: {Enum.reverse(acc), rest}
+  defp dec_list(0, rest, acc, _depth), do: {Enum.reverse(acc), rest}
 
-  defp dec_list(n, bin, acc) do
-    {term, rest} = dec(bin)
-    dec_list(n - 1, rest, [term | acc])
+  defp dec_list(n, bin, acc, depth) do
+    {term, rest} = dec(bin, depth)
+    dec_list(n - 1, rest, [term | acc], depth)
   end
 
-  defp dec_map(0, rest, acc), do: {acc, rest}
+  defp dec_map(0, rest, acc, _depth), do: {acc, rest}
 
-  defp dec_map(n, bin, acc) do
-    {key, rest} = dec(bin)
+  defp dec_map(n, bin, acc, depth) do
+    {key, rest} = dec(bin, depth)
 
     if !is_binary(key) do
       raise ArgumentError, "map keys must be strings"
     end
 
-    {value, rest} = dec(rest)
-    dec_map(n - 1, rest, Map.put(acc, key, value))
+    {value, rest} = dec(rest, depth)
+    dec_map(n - 1, rest, Map.put(acc, key, value), depth)
   end
+
+  defp next_depth(depth) when depth >= @max_depth do
+    raise ArgumentError, "cbor nesting depth exceeded"
+  end
+
+  defp next_depth(depth), do: depth + 1
 
   defp arg(ai, rest) when ai < 24, do: {ai, rest}
   defp arg(24, <<n::8, rest::binary>>), do: {n, rest}

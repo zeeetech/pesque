@@ -4,6 +4,7 @@ defmodule Pesque.CarTest do
   alias Pesque.Car
   alias Pesque.CBOR
   alias Pesque.CID
+  alias Pesque.Mst
   alias Pesque.Varint
 
   setup do
@@ -66,7 +67,131 @@ defmodule Pesque.CarTest do
     assert <<_header::binary-size(^header_len), "">> = rest
   end
 
+  describe "decode_repo/1 trust checks" do
+    test "refuses a block whose bytes do not hash to its declared CID" do
+      {car, record_cid} = repo_car()
+      {roots, blocks} = Car.decode(car)
+
+      tampered = Map.update!(blocks, record_cid, fn bytes -> bytes <> <<0x00>> end)
+
+      assert Car.decode_repo(Car.encode(roots, tampered)) == {:error, :invalid_car}
+    end
+
+    test "refuses a cyclic MST instead of walking it forever" do
+      # A real cycle cannot also satisfy the CID hash check: each block would
+      # have to hash a link to the other. These links are declared, so the
+      # hash check or the cycle check behind it has to refuse the CAR.
+      a = CID.from_data("cycle-a")
+      b = CID.from_data("cycle-b")
+
+      blocks = %{
+        a => CBOR.encode(%{"l" => b, "e" => []}),
+        b => CBOR.encode(%{"l" => a, "e" => []})
+      }
+
+      {commit_cid, blocks} = add_commit(blocks, a)
+
+      assert decode_repo_within(Car.encode([commit_cid], blocks)) == {:error, :invalid_car}
+    end
+
+    test "refuses an MST deeper than 64 levels" do
+      {leaf, blocks} = add_block(%{}, %{"l" => nil, "e" => []})
+
+      {root_cid, blocks} =
+        Enum.reduce(1..70, {leaf, blocks}, fn _level, {child, blocks} ->
+          add_block(blocks, %{"l" => child, "e" => []})
+        end)
+
+      {commit_cid, blocks} = add_commit(blocks, root_cid)
+
+      assert Car.decode_repo(Car.encode([commit_cid], blocks)) == {:error, :invalid_car}
+    end
+
+    test "refuses an MST pointer that names a non-MST block" do
+      record = CBOR.encode(%{"$type" => "app.bsky.feed.post", "text" => "hello"})
+      record_cid = CID.from_data(record)
+
+      for subtree <- [
+            %{"foo" => "bar"},
+            %{"$type" => "app.bsky.feed.post", "text" => "a record, not a node"}
+          ] do
+        {tree_cid, blocks} = add_block(%{record_cid => record}, subtree)
+
+        {root_cid, blocks} =
+          add_block(blocks, %{
+            "l" => nil,
+            "e" => [entry("app.bsky.feed.post/1", 0, tree_cid, record_cid)]
+          })
+
+        {commit_cid, blocks} = add_commit(blocks, root_cid)
+
+        assert Car.decode_repo(Car.encode([commit_cid], blocks)) == {:error, :invalid_car}
+      end
+    end
+
+    test "refuses an entry whose shared prefix is longer than the previous key" do
+      record = CBOR.encode(%{"$type" => "app.bsky.feed.post", "text" => "hello"})
+      record_cid = CID.from_data(record)
+
+      {root_cid, blocks} =
+        add_block(%{record_cid => record}, %{
+          "l" => nil,
+          "e" => [entry("app.bsky.feed.post/1", 25, nil, record_cid)]
+        })
+
+      {commit_cid, blocks} = add_commit(blocks, root_cid)
+
+      assert Car.decode_repo(Car.encode([commit_cid], blocks)) == {:error, :invalid_car}
+    end
+  end
+
   defp car(context), do: Car.encode([context.root], context.blocks)
+
+  # A valid repo-shaped CAR: one record, the MST node that names it, and a
+  # commit over the tree. decode_repo/1 accepts it as-is, which is what makes
+  # each corruption a test of the one check it targets.
+  defp repo_car do
+    record = CBOR.encode(%{"$type" => "app.bsky.feed.post", "text" => "hello"})
+    record_cid = CID.from_data(record)
+    {root, mst_blocks} = Mst.build(%{"app.bsky.feed.post/1" => record_cid})
+    {commit_cid, blocks} = add_commit(Map.put(mst_blocks, record_cid, record), root)
+    {Car.encode([commit_cid], blocks), record_cid}
+  end
+
+  defp add_commit(blocks, root) do
+    bytes =
+      CBOR.encode(%{
+        "did" => "did:web:localhost",
+        "version" => 3,
+        "data" => root,
+        "rev" => "3jzfcijpj2z2a",
+        "prev" => nil
+      })
+
+    cid = CID.from_data(bytes)
+    {cid, Map.put(blocks, cid, bytes)}
+  end
+
+  defp add_block(blocks, term) do
+    bytes = CBOR.encode(term)
+    cid = CID.from_data(bytes)
+    {cid, Map.put(blocks, cid, bytes)}
+  end
+
+  defp entry(suffix, shared, tree, value) do
+    %{"k" => %CBOR.Bytes{data: suffix}, "p" => shared, "t" => tree, "v" => value}
+  end
+
+  # A cycle makes today's walk recurse forever. Wait a short window so the RED
+  # run fails an assertion instead of hanging the suite.
+  defp decode_repo_within(car, timeout \\ 250) do
+    task = Task.async(fn -> Car.decode_repo(car) end)
+
+    case Task.yield(task, timeout) || Task.shutdown(task, :brutal_kill) do
+      {:ok, result} -> result
+      _other -> :timeout
+    end
+  end
 
   # Returns {header_bytes, [{{declared_len, section_len}, cid, block}], total_len}
   defp parse(car) do

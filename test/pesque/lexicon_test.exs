@@ -38,6 +38,11 @@ defmodule Pesque.LexiconTest do
     assert Lexicon.from_json(true) == {:ok, true}
   end
 
+  test "from_json rejects floats" do
+    assert match?({:error, :unencodable}, Lexicon.from_json(1.5))
+    assert match?({:error, :unencodable}, Lexicon.from_json(%{"score" => 1.5}))
+  end
+
   test "a $link key next to other keys is treated as a normal map" do
     json = %{"$link" => @link, "other" => 1}
 
