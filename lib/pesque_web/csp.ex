@@ -17,6 +17,9 @@ defmodule PesqueWeb.Csp do
   @strict "default-src 'none'; base-uri 'none'; frame-ancestors 'none'"
   @pages @strict <> "; style-src 'self'; img-src 'self'; font-src 'self'"
   @form @pages <> "; form-action 'self'"
+  @dangerous_schemes ~w(javascript data vbscript file blob about ws wss ftp mailto tel)
+  @scheme_format ~r/\A[a-z][a-z0-9+.-]*\z/
+  @unsafe_source_chars ~r/[\x00-\x1F\x7F\s,;'"#]/u
 
   @doc "The policy for the JSON and protocol surface."
   def strict, do: @strict
@@ -43,22 +46,54 @@ defmodule PesqueWeb.Csp do
     end
   end
 
-  defp source(redirect_uri) do
-    case URI.parse(redirect_uri) do
-      %URI{scheme: scheme, host: host, port: port}
-      when is_binary(scheme) and is_binary(host) ->
-        port = if is_nil(port), do: "", else: ":#{port}"
-        "#{scheme}://#{host}#{port}"
-
-      # A native app's private-use scheme is written `scheme:/path` (RFC 8252,
-      # one slash), so it carries a scheme and no host. The browser checks
-      # `form-action` against the submission's redirect target, so the scheme
-      # alone is the source that lets the consent form's answer reach the app.
-      %URI{scheme: scheme} when is_binary(scheme) ->
-        "#{scheme}:"
-
-      _ ->
-        nil
+  defp source(redirect_uri) when is_binary(redirect_uri) do
+    with false <- Regex.match?(@unsafe_source_chars, redirect_uri),
+         {:ok, uri} <- URI.new(redirect_uri),
+         true <- is_nil(uri.userinfo),
+         true <- is_nil(uri.fragment),
+         scheme when is_binary(scheme) <- normalized_scheme(uri.scheme),
+         true <- Regex.match?(@scheme_format, scheme),
+         false <- scheme in @dangerous_schemes do
+      source_for(scheme, uri)
+    else
+      _other -> nil
     end
   end
+
+  defp source_for(scheme, %URI{host: host, port: port}) when is_binary(host) and host != "" do
+    case csp_host(host) do
+      nil ->
+        nil
+
+      formatted_host ->
+        port = if is_nil(port), do: "", else: ":#{port}"
+        "#{scheme}://#{formatted_host}#{port}"
+    end
+  end
+
+  defp source_for(scheme, %URI{}) when scheme not in ["http", "https"], do: "#{scheme}:"
+  defp source_for(_scheme, _uri), do: nil
+
+  defp csp_host(host) do
+    case :inet.parse_address(String.to_charlist(host)) do
+      {:ok, _address} ->
+        if String.contains?(host, ":"), do: "[#{host}]", else: host
+
+      {:error, _reason} ->
+        if valid_hostname?(host), do: host
+    end
+  end
+
+  defp valid_hostname?(host) do
+    byte_size(host) <= 253 and
+      host
+      |> String.split(".")
+      |> Enum.all?(fn label ->
+        byte_size(label) in 1..63 and
+          Regex.match?(~r/\A[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\z/i, label)
+      end)
+  end
+
+  defp normalized_scheme(scheme) when is_binary(scheme), do: String.downcase(scheme)
+  defp normalized_scheme(_scheme), do: nil
 end

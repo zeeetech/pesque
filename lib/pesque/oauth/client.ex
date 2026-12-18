@@ -32,6 +32,9 @@ defmodule Pesque.OAuth.Client do
 
   @max_redirect_uris 64
   @max_metadata_bytes 65_536
+  @dangerous_schemes ~w(javascript data vbscript file blob about ws wss ftp mailto tel)
+  @scheme_format ~r/\A[a-z][a-z0-9+.-]*\z/
+  @unsafe_uri_chars ~r/[\x00-\x1F\x7F\s;'"#]/u
 
   @doc """
   Resolves a client_id into validated metadata.
@@ -44,7 +47,7 @@ defmodule Pesque.OAuth.Client do
   """
   def resolve(client_id) when is_binary(client_id) do
     case parse(client_id) do
-      {:ok, {:localhost, uri}} -> {:ok, localhost_client(uri)}
+      {:ok, {:localhost, uri}} -> localhost_client(uri)
       {:ok, {:remote, uri}} -> fetch_metadata(uri)
       {:error, reason} -> {:error, reason}
     end
@@ -143,12 +146,13 @@ defmodule Pesque.OAuth.Client do
 
   defp fetch_metadata(uri) do
     with {:ok, document} <- Fetch.json(uri, @max_metadata_bytes),
-         {:ok, metadata} <- validate(document, uri) do
+         {:ok, metadata} <- validate_metadata(document, uri) do
       {:ok, metadata}
     end
   end
 
-  defp validate(document, uri) do
+  @doc false
+  def validate_metadata(document, uri) when is_map(document) do
     cond do
       Map.get(document, "client_id") != without_query(uri) ->
         {:error, :client_id_mismatch}
@@ -156,7 +160,7 @@ defmodule Pesque.OAuth.Client do
       not includes_code?(document) ->
         {:error, :invalid_client_metadata}
 
-      redirect_uris(document) == [] ->
+      not valid_redirect_uris?(document) ->
         {:error, :invalid_client_metadata}
 
       Map.get(document, "dpop_bound_access_tokens") != true ->
@@ -169,6 +173,8 @@ defmodule Pesque.OAuth.Client do
         {:ok, document}
     end
   end
+
+  def validate_metadata(_document, _uri), do: {:error, :invalid_client_metadata}
 
   # The client_id inside the document is the URL it was fetched from, and for a
   # localhost client that URL carries the redirect_uri and scope parameters, so
@@ -185,6 +191,74 @@ defmodule Pesque.OAuth.Client do
   end
 
   defp redirect_uris(_document), do: []
+
+  defp valid_redirect_uris?(%{"redirect_uris" => [_ | _] = uris}) do
+    Enum.all?(uris, &safe_redirect_uri?/1)
+  end
+
+  defp valid_redirect_uris?(_document), do: false
+
+  defp safe_redirect_uri?(redirect_uri) when is_binary(redirect_uri) and redirect_uri != "" do
+    with false <- unsafe_uri_chars?(redirect_uri),
+         {:ok, uri} <- URI.new(redirect_uri),
+         true <- is_nil(uri.userinfo),
+         true <- is_nil(uri.fragment),
+         scheme when is_binary(scheme) <- normalized_scheme(uri.scheme),
+         true <- Regex.match?(@scheme_format, scheme) do
+      safe_redirect_scheme?(scheme, uri)
+    else
+      _other -> false
+    end
+  end
+
+  defp safe_redirect_uri?(_redirect_uri), do: false
+
+  defp safe_redirect_scheme?("https", %URI{host: host}), do: valid_host?(host)
+  defp safe_redirect_scheme?("http", %URI{host: host}), do: loopback?(host)
+
+  defp safe_redirect_scheme?(scheme, %URI{host: host}) do
+    scheme not in @dangerous_schemes and (is_nil(host) or host == "" or valid_host?(host))
+  end
+
+  defp safe_loopback_redirect_uri?(redirect_uri)
+       when is_binary(redirect_uri) and redirect_uri != "" do
+    with false <- unsafe_uri_chars?(redirect_uri),
+         {:ok, uri} <- URI.new(redirect_uri),
+         "http" <- normalized_scheme(uri.scheme),
+         true <- is_nil(uri.userinfo),
+         true <- is_nil(uri.fragment),
+         true <- loopback?(uri.host) do
+      true
+    else
+      _other -> false
+    end
+  end
+
+  defp safe_loopback_redirect_uri?(_redirect_uri), do: false
+
+  defp unsafe_uri_chars?(uri), do: Regex.match?(@unsafe_uri_chars, uri)
+
+  defp normalized_scheme(scheme) when is_binary(scheme), do: String.downcase(scheme)
+  defp normalized_scheme(_scheme), do: nil
+
+  defp valid_host?(host) when is_binary(host) and host != "" do
+    case :inet.parse_address(String.to_charlist(host)) do
+      {:ok, _address} -> true
+      {:error, _reason} -> valid_hostname?(host)
+    end
+  end
+
+  defp valid_host?(_host), do: false
+
+  defp valid_hostname?(host) do
+    byte_size(host) <= 253 and
+      host
+      |> String.split(".")
+      |> Enum.all?(fn label ->
+        byte_size(label) in 1..63 and
+          Regex.match?(~r/\A[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\z/i, label)
+      end)
+  end
 
   # The localhost exception declares its redirect URIs by query parameter, and
   # the port is not part of the match: a native app picks one at run time.
@@ -215,26 +289,48 @@ defmodule Pesque.OAuth.Client do
         query -> query |> Plug.Conn.Query.decode() |> Map.new()
       end
 
-    %{}
-    |> Map.put("client_id", without_query(uri))
-    |> Map.put("client_name", "Development client")
-    |> Map.put("response_types", ["code"])
-    |> Map.put("grant_types", ["authorization_code", "refresh_token"])
-    |> Map.put("redirect_uris", localhost_redirect_uris(params))
-    |> Map.put("scope", Map.get(params, "scope", "atproto"))
-    |> Map.put("token_endpoint_auth_method", "none")
-    |> Map.put("application_type", "native")
-    |> Map.put("dpop_bound_access_tokens", true)
+    with {:ok, redirect_uris} <- localhost_redirect_uris(params) do
+      metadata =
+        %{}
+        |> Map.put("client_id", without_query(uri))
+        |> Map.put("client_name", "Development client")
+        |> Map.put("response_types", ["code"])
+        |> Map.put("grant_types", ["authorization_code", "refresh_token"])
+        |> Map.put("redirect_uris", redirect_uris)
+        |> Map.put("scope", Map.get(params, "scope", "atproto"))
+        |> Map.put("token_endpoint_auth_method", "none")
+        |> Map.put("application_type", "native")
+        |> Map.put("dpop_bound_access_tokens", true)
+
+      {:ok, metadata}
+    end
   end
 
   defp localhost_redirect_uris(params) do
-    case Map.get(params, "redirect_uri") do
-      nil -> ["http://127.0.0.1/", "http://[::1]/"]
-      single when is_binary(single) -> [single]
-      many when is_list(many) -> Enum.filter(many, &is_binary/1)
-      _other -> ["http://127.0.0.1/", "http://[::1]/"]
+    case Map.fetch(params, "redirect_uri") do
+      :error ->
+        {:ok, ["http://127.0.0.1/", "http://[::1]/"]}
+
+      {:ok, redirect_uri} ->
+        validate_localhost_redirect_uris(redirect_uri)
     end
   end
+
+  defp validate_localhost_redirect_uris(redirect_uri) when is_binary(redirect_uri),
+    do: validate_localhost_redirect_uris([redirect_uri])
+
+  defp validate_localhost_redirect_uris([]), do: {:error, :invalid_client_metadata}
+
+  defp validate_localhost_redirect_uris(redirect_uris) when is_list(redirect_uris) do
+    if Enum.all?(redirect_uris, &safe_loopback_redirect_uri?/1) do
+      {:ok, redirect_uris}
+    else
+      {:error, :invalid_client_metadata}
+    end
+  end
+
+  defp validate_localhost_redirect_uris(_redirect_uri),
+    do: {:error, :invalid_client_metadata}
 
   defp as_list(nil), do: []
   defp as_list(list) when is_list(list), do: list

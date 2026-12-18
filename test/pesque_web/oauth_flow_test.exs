@@ -208,7 +208,7 @@ defmodule PesqueWeb.OAuth.FlowTest do
   end
 
   test "redirecting to a URI with an existing query preserves its parameters", ctx do
-    redirect_uri = "https://app.example/cb?foo=bar"
+    redirect_uri = "http://127.0.0.1:8080/cb?foo=bar"
     client_id = Client.client_id(redirect_uri: redirect_uri)
 
     pushed =
@@ -220,8 +220,8 @@ defmodule PesqueWeb.OAuth.FlowTest do
     location = URI.parse(pushed.location)
     query = URI.decode_query(location.query)
 
-    assert location.scheme == "https"
-    assert location.host == "app.example"
+    assert location.scheme == "http"
+    assert location.host == "127.0.0.1"
     assert query["foo"] == "bar"
     assert query["code"] == pushed.code
     assert query["state"] == pushed.params["state"]

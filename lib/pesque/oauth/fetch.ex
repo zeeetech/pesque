@@ -17,13 +17,11 @@ defmodule Pesque.OAuth.Fetch do
   with a resolver hook would. Treat a resolvable client_id as a name this
   server will look up, not one it will refuse to look up twice.
 
-  Three more gaps matter now that the entryway relies on this guard for a
-  second caller. The lookup asks for A records only, so a host that publishes
-  only an AAAA answer resolves to nothing here and is refused as unreachable.
-  Response headers have no size cap: `max_header_size` is not available before
-  OTP 29.0.6, and this server pins 28.1. And a response that declares no length
-  is delimited by the connection closing, so the byte cap is the only bound on
-  how much is read rather than a length the transport stops at.
+  Two more gaps matter now that the entryway relies on this guard for a second
+  caller. Response headers have no size cap: `max_header_size` is not available
+  before OTP 29.0.6, and this server pins 28.1. And a response that declares no
+  length is delimited by the connection closing, so the byte cap is the only
+  bound on how much is read rather than a length the transport stops at.
 
   The rest of the hardening is ordinary: TLS verified, no redirect followed
   (a redirect is a second URL the attacker chose, and would skip the address
@@ -37,6 +35,8 @@ defmodule Pesque.OAuth.Fetch do
   """
 
   alias Pesque.HTTP
+
+  import Bitwise
 
   @connect_timeout 5_000
   @timeout 5_000
@@ -189,26 +189,58 @@ defmodule Pesque.OAuth.Fetch do
   defp check_scheme(%URI{scheme: "https"}), do: :ok
   defp check_scheme(_uri), do: {:error, :invalid_client_id}
 
-  defp check_address(host) do
-    case resolve(host) do
-      [] ->
-        {:error, {:client_metadata_unreachable, :nxdomain}}
+  @doc false
+  def check_address(host, lookup_fn \\ &dns_lookup/2) do
+    stripped = strip_ipv6_brackets(host)
 
-      addresses ->
-        if Enum.all?(addresses, &public_address?/1) do
-          :ok
-        else
-          {:error, :forbidden_address}
-        end
+    case parse_ip(stripped) do
+      {:ok, address} ->
+        if public_address?(address), do: :ok, else: {:error, :forbidden_address}
+
+      :error ->
+        host
+        |> resolve(lookup_fn)
+        |> check_resolved_addresses()
     end
   end
 
-  # `:inet_res.lookup/3` with `:a` answers address tuples directly. The four
-  # argument form with `:ipv4` is not a query type this OTP accepts: it raises
-  # `{:bad_generator, :ipv4}`, which an earlier rescue turned into an empty
-  # answer, so every name looked like NXDOMAIN.
-  defp resolve(host) do
-    :inet_res.lookup(String.to_charlist(host), :in, :a)
+  defp resolve(host, lookup_fn) do
+    lookup_fn.(host, :a) ++ lookup_fn.(host, :aaaa)
+  end
+
+  defp check_resolved_addresses([]),
+    do: {:error, {:client_metadata_unreachable, :nxdomain}}
+
+  defp check_resolved_addresses(addresses) do
+    if Enum.all?(addresses, &public_address?/1) do
+      :ok
+    else
+      {:error, :forbidden_address}
+    end
+  end
+
+  defp strip_ipv6_brackets(host) when is_binary(host) do
+    if String.starts_with?(host, "[") and String.ends_with?(host, "]") do
+      String.slice(host, 1, byte_size(host) - 2)
+    else
+      host
+    end
+  end
+
+  defp strip_ipv6_brackets(host), do: host
+
+  defp parse_ip(host) when is_binary(host) do
+    case :inet.parse_address(String.to_charlist(host)) do
+      {:ok, address} -> {:ok, address}
+      {:error, _reason} -> :error
+    end
+  end
+
+  defp parse_ip(_host), do: :error
+
+  # `:inet_res.lookup/3` answers address tuples for both query types.
+  defp dns_lookup(host, type) do
+    :inet_res.lookup(String.to_charlist(host), :in, type)
   rescue
     _ -> []
   end
@@ -216,8 +248,9 @@ defmodule Pesque.OAuth.Fetch do
   # Anything not routable on the public internet. A client metadata document is
   # published on the public web by definition, so a private answer to the name
   # means the name was chosen to reach something else.
-  defp public_address?(tuple) when is_tuple(tuple), do: public?(tuple)
-  defp public_address?(_address), do: false
+  @doc false
+  def public_address?(tuple) when is_tuple(tuple), do: public?(tuple)
+  def public_address?(_address), do: false
 
   defp public?({0, _, _, _}), do: false
   defp public?({10, _, _, _}), do: false
@@ -231,7 +264,23 @@ defmodule Pesque.OAuth.Fetch do
   defp public?({198, 18, _, _}), do: false
   defp public?({198, 51, 100, _}), do: false
   defp public?({203, 0, 113, _}), do: false
-  defp public?({224, _, _, _}), do: false
-  defp public?({240, _, _, _}), do: false
+  defp public?({a, _, _, _}) when a >= 224, do: false
   defp public?({_, _, _, _}), do: true
+
+  defp public?({0, 0, 0, 0, 0, 0, 0, 0}), do: false
+  defp public?({0, 0, 0, 0, 0, 0, 0, 1}), do: false
+
+  defp public?({0, 0, 0, 0, 0, 0xFFFF, hi, lo}) do
+    public?({hi >>> 8, hi &&& 0xFF, lo >>> 8, lo &&& 0xFF})
+  end
+
+  defp public?({0x0064, 0xFF9B, 0, 0, 0, 0, _, _}), do: false
+  defp public?({0x0064, 0xFF9B, 1, _, _, _, _, _}), do: false
+  defp public?({0x0100, 0, 0, 0, _, _, _, _}), do: false
+  defp public?({0x2001, 0x0DB8, _, _, _, _, _, _}), do: false
+  defp public?({a, _, _, _, _, _, _, _}) when a in 0xFC00..0xFDFF, do: false
+  defp public?({a, _, _, _, _, _, _, _}) when a in 0xFE80..0xFEBF, do: false
+  defp public?({a, _, _, _, _, _, _, _}) when a in 0xFEC0..0xFEFF, do: false
+  defp public?({a, _, _, _, _, _, _, _}) when a >= 0xFF00, do: false
+  defp public?({_, _, _, _, _, _, _, _}), do: true
 end

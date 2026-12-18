@@ -19,6 +19,7 @@ defmodule Pesque.OAuth.ClientTest do
   alias Pesque.OAuth.Client
 
   @localhost "http://localhost?redirect_uri=http%3A%2F%2F127.0.0.1%3A8080%2Fcallback"
+  @remote_client_id "https://app.example/client-metadata.json"
 
   describe "the localhost development client" do
     test "is answered from a synthesized document, not fetched" do
@@ -55,6 +56,33 @@ defmodule Pesque.OAuth.ClientTest do
     test "is a public client" do
       assert {:ok, metadata} = Client.resolve(@localhost)
       refute Client.confidential?(metadata)
+    end
+
+    test "refuses redirect_uris that are not loopback HTTP" do
+      for redirect_uri <- [
+            "https://evil.example/cb",
+            "javascript:alert(1)",
+            "data:text/html,hi",
+            "http://127.0.0.1@evil.example/cb",
+            "http://127.0.0.1/cb#frag",
+            "http://localhost/cb",
+            "http://127.0.0.1/cb; script-src 'unsafe-inline'"
+          ] do
+        assert {:error, :invalid_client_metadata} =
+                 Client.resolve(localhost_client(redirect_uri)),
+               "accepted unsafe redirect_uri #{inspect(redirect_uri)}"
+      end
+    end
+
+    test "accepts loopback IPv4 and IPv6 redirect_uris" do
+      for redirect_uri <- [
+            "http://127.0.0.1:8080/cb",
+            "http://[::1]:8080/cb"
+          ] do
+        assert {:ok, %{"redirect_uris" => [^redirect_uri]}} =
+                 Client.resolve(localhost_client(redirect_uri)),
+               "rejected loopback redirect_uri #{inspect(redirect_uri)}"
+      end
     end
   end
 
@@ -105,6 +133,59 @@ defmodule Pesque.OAuth.ClientTest do
     test "a non-string is not a redirect_uri", ctx do
       refute Client.redirect_uri_allowed?(ctx.metadata, nil)
       refute Client.redirect_uri_allowed?(%{}, "http://127.0.0.1:8080/callback")
+    end
+  end
+
+  describe "remote client metadata redirect_uris" do
+    test "refuses dangerous URI schemes" do
+      for redirect_uri <- [
+            "javascript:alert(1)",
+            "data:text/html,x",
+            "vbscript:x",
+            "file:///etc/passwd",
+            "blob:https://example.com/1"
+          ] do
+        assert {:error, :invalid_client_metadata} =
+                 validate_redirect_uris([redirect_uri]),
+               "accepted unsafe redirect_uri #{inspect(redirect_uri)}"
+      end
+    end
+
+    test "refuses fragments, userinfo, whitespace, control characters and semicolons" do
+      for redirect_uri <- [
+            "https://app.example/cb#frag",
+            "https://user@app.example/cb",
+            "https://app.example/cb; script-src *",
+            "https://app.example/cb\r\nX-Injected: 1",
+            "https://app.example/cb with space",
+            "https://app.example/cb'quoted'",
+            "https://app.example/cb\"quoted\""
+          ] do
+        assert {:error, :invalid_client_metadata} =
+                 validate_redirect_uris([redirect_uri]),
+               "accepted unsafe redirect_uri #{inspect(redirect_uri)}"
+      end
+    end
+
+    test "refuses a document that mixes a safe redirect_uri with an unsafe one" do
+      assert {:error, :invalid_client_metadata} =
+               validate_redirect_uris([
+                 "https://app.example/cb",
+                 "javascript:alert(1)"
+               ])
+    end
+
+    test "accepts HTTPS, loopback HTTP and private-use scheme redirect_uris" do
+      for redirect_uri <- [
+            "https://app.example/cb",
+            "http://127.0.0.1:8080/cb",
+            "http://[::1]:8080/cb",
+            "com.example.app:/callback"
+          ] do
+        assert {:ok, %{"redirect_uris" => [^redirect_uri]}} =
+                 validate_redirect_uris([redirect_uri]),
+               "rejected safe redirect_uri #{inspect(redirect_uri)}"
+      end
     end
   end
 
@@ -166,5 +247,22 @@ defmodule Pesque.OAuth.ClientTest do
       assert {:error, :no_client_keys} = Client.keys_from(%{"keys" => []})
       assert {:error, :no_client_keys} = Client.keys_from("not a JWKS document")
     end
+  end
+
+  defp localhost_client(redirect_uri) do
+    "http://localhost?" <> URI.encode_query(%{"redirect_uri" => redirect_uri})
+  end
+
+  defp validate_redirect_uris(redirect_uris) do
+    Client.validate_metadata(
+      %{
+        "client_id" => @remote_client_id,
+        "response_types" => ["code"],
+        "redirect_uris" => redirect_uris,
+        "dpop_bound_access_tokens" => true,
+        "token_endpoint_auth_method" => "none"
+      },
+      URI.parse(@remote_client_id)
+    )
   end
 end

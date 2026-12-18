@@ -7,6 +7,8 @@ defmodule PesqueWeb.ConsentPageTest do
 
   use PesqueWeb.ConnCase, async: false
 
+  alias Pesque.OAuth.Request
+  alias Pesque.Repo
   alias PesqueWeb.OAuthCase, as: Client
 
   setup do
@@ -38,12 +40,25 @@ defmodule PesqueWeb.ConsentPageTest do
   end
 
   test "a native client's private-use scheme may receive the redirect", %{key: key} do
+    client_id = "https://knoten.zeetech.io/client-metadata.json"
     redirect_uri = "io.zeetech.knoten:/callback"
-    client_id = Client.client_id(redirect_uri: redirect_uri)
-    pushed = Client.par(key, client_id: client_id, redirect_uri: redirect_uri)
+    request_uri = "urn:ietf:params:oauth:request_uri:" <> Client.state()
+    pkce = Client.pkce()
+
+    Repo.insert!(%Request{
+      request_uri_hash: Request.hash(request_uri),
+      client_id: client_id,
+      redirect_uri: redirect_uri,
+      state: Client.state(),
+      scope: "atproto",
+      code_challenge: pkce.challenge,
+      code_challenge_method: "S256",
+      dpop_jkt: Client.dpop_key_jkt(key),
+      expires_at: DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.add(300, :second)
+    })
 
     csp =
-      Client.authorize_page(pushed.request_uri, client_id)
+      Client.authorize_page(request_uri, client_id)
       |> get_resp_header("content-security-policy")
       |> hd()
 
