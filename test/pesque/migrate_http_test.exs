@@ -52,6 +52,24 @@ defmodule Pesque.Migrate.HttpTest do
            ]
   end
 
+  # A repeated cursor means the old PDS is not making progress. Following it
+  # would fetch forever, so the client has to stop on the cursor it already
+  # asked for rather than let one malformed answer pin a migration.
+  test "list_blobs refuses a cursor that repeats instead of looping forever" do
+    base =
+      serve(fn _base ->
+        [
+          {200, [], ~s({"cids":["bafkqaaa"],"cursor":"c1"})},
+          {200, [], ~s({"cids":["bafkqaab"],"cursor":"c1"})}
+        ]
+      end)
+
+    task = Task.async(fn -> Http.list_blobs(base, "jwt", "did:plc:example") end)
+
+    assert {:ok, {:error, :invalid_blob_cursor}} =
+             Task.yield(task, 1_000) || Task.shutdown(task, :brutal_kill)
+  end
+
   test "a read follows a redirect to the host that serves the bytes" do
     base =
       serve(fn base ->

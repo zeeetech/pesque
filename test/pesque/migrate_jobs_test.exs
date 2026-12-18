@@ -138,6 +138,7 @@ defmodule Pesque.Migrate.JobsTest do
       email: handle <> "@localhost",
       password: @password,
       client: Pesque.Migrate.FakeOldPds,
+      did_resolver: pds_resolver(),
       log: fn _line -> :ok end
     ]
   end
@@ -176,13 +177,20 @@ defmodule Pesque.Migrate.JobsTest do
     Car.encode([CID.parse(commit)], blocks)
   end
 
-  defp pds_document(did) do
+  defp pds_resolver(endpoint \\ "https://old.example.com") do
+    fn did -> {:ok, pds_document(did, endpoint)} end
+  end
+
+  defp pds_document(did), do: pds_document(did, Pesque.service_endpoint())
+
+  defp pds_document(did, endpoint) do
     %{
+      "id" => did,
       "service" => [
         %{
           "id" => did <> "#atproto_pds",
           "type" => "AtprotoPersonalDataServer",
-          "serviceEndpoint" => Pesque.service_endpoint()
+          "serviceEndpoint" => endpoint
         }
       ]
     }

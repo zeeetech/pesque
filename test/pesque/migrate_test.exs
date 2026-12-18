@@ -50,6 +50,77 @@ defmodule Pesque.MigrateTest do
     assert {:sign_plc_operation, "email-code"} in calls()
   end
 
+  # An active local account is already serving the DID. A move that reuses it
+  # would let whoever names that DID overwrite the repo, so the account step
+  # refuses instead of importing anything.
+  test "refuses an active local account for the DID and leaves it untouched" do
+    handle = unique("mallory") <> ".localhost"
+    assert {:ok, user} = Accounts.create_account(handle, handle <> "@localhost", @password)
+    did = user.did
+
+    configure_happy_path(did, handle)
+
+    head = RepoStore.get_meta("commit:" <> did)
+    rev = RepoStore.get_meta("rev:" <> did)
+    Pesque.FakeStore.put(:fake_calls, [])
+
+    assert {:error, :account_exists} = run(handle)
+
+    refute {:get_repo, did} in calls()
+    refute {:list_blobs, did} in calls()
+    refute Enum.any?(calls(), &match?({:get_blob, ^did, _cid}, &1))
+    assert RepoStore.get_meta("commit:" <> did) == head
+    assert RepoStore.get_meta("rev:" <> did) == rev
+    assert sync_events(did) == []
+  end
+
+  # A deactivated account is the resumable half of a move, but it is only
+  # resumable by the account holder: the password has to prove the same
+  # bearer the old PDS did before the repo is touched.
+  test "a deactivated account for the DID resumes only with its own password" do
+    did = old_did()
+    handle = unique("nina") <> ".localhost"
+
+    assert {:ok, _user} =
+             Accounts.create_imported_account(handle, handle <> "@localhost", @password, did)
+
+    configure_happy_path(did, handle)
+    Pesque.FakeStore.put(:fake_calls, [])
+
+    assert {:error, :invalid_password} = run(handle, password: "wrong-password")
+
+    refute {:get_repo, did} in calls()
+    refute {:list_blobs, did} in calls()
+    refute Enum.any?(calls(), &match?({:get_blob, ^did, _cid}, &1))
+
+    assert :ok = run(handle)
+    assert Accounts.get_user(did).active
+  end
+
+  # The old PDS is a URL the caller names, not the authority on where the DID
+  # lives. The DID document has to name the same server, or the move would ask
+  # an attacker's host for the repo and submit its bytes as the account's.
+  test "refuses an old PDS the DID document does not name" do
+    did = old_did()
+    handle = unique("oscar") <> ".localhost"
+
+    configure_happy_path(did, handle)
+    Pesque.FakeStore.put(:fake_calls, [])
+
+    assert {:error, :old_pds_mismatch} =
+             run(handle,
+               old_pds: "https://evil.example",
+               did_resolver: pds_resolver("https://real-old.example")
+             )
+
+    refute Accounts.get_user(did)
+    refute {:get_repo, did} in calls()
+    refute {:list_blobs, did} in calls()
+    refute Enum.any?(calls(), &match?({:get_blob, ^did, _cid}, &1))
+    assert account_events(did) == []
+    assert sync_events(did) == []
+  end
+
   # The old PDS deactivates the account as the last step of the move, and its
   # #account event is the last one for the DID that is not ours. The move
   # re-announces here after it, so a consumer that only applies the sequence
@@ -163,6 +234,7 @@ defmodule Pesque.MigrateTest do
                password: @password,
                client: Pesque.Migrate.FakeOldPds,
                prompt: fn _prompt -> "email-code" end,
+               did_resolver: pds_resolver(),
                log: fn line -> send(test_pid, {:progress, line}) end
              )
 
@@ -180,6 +252,9 @@ defmodule Pesque.MigrateTest do
 
     assert :ok = run(handle)
     assert RepoStore.get_blob(did, blob_cid())
+
+    user = Accounts.get_user(did)
+    assert {:ok, _did} = Accounts.deactivate_account(user)
 
     Pesque.FakeStore.put(:fake_calls, [])
 
@@ -212,17 +287,18 @@ defmodule Pesque.MigrateTest do
   end
 
   defp run(handle, extra \\ []) do
-    Migrate.run(
-      [
-        old_pds: "https://old.example.com",
-        handle: handle,
-        email: handle <> "@localhost",
-        password: @password,
-        client: Pesque.Migrate.FakeOldPds,
-        prompt: fn _prompt -> "email-code" end,
-        log: fn _line -> :ok end
-      ] ++ extra
-    )
+    defaults = [
+      old_pds: "https://old.example.com",
+      handle: handle,
+      email: handle <> "@localhost",
+      password: @password,
+      client: Pesque.Migrate.FakeOldPds,
+      prompt: fn _prompt -> "email-code" end,
+      did_resolver: pds_resolver(),
+      log: fn _line -> :ok end
+    ]
+
+    Migrate.run(Keyword.merge(defaults, extra))
   end
 
   defp configure_happy_path(did, handle) do
@@ -259,13 +335,20 @@ defmodule Pesque.MigrateTest do
     Car.encode([CID.parse(commit)], blocks)
   end
 
-  defp pds_document(did) do
+  defp pds_resolver(endpoint \\ "https://old.example.com") do
+    fn did -> {:ok, pds_document(did, endpoint)} end
+  end
+
+  defp pds_document(did), do: pds_document(did, Pesque.service_endpoint())
+
+  defp pds_document(did, endpoint) do
     %{
+      "id" => did,
       "service" => [
         %{
           "id" => did <> "#atproto_pds",
           "type" => "AtprotoPersonalDataServer",
-          "serviceEndpoint" => Pesque.service_endpoint()
+          "serviceEndpoint" => endpoint
         }
       ]
     }
@@ -287,6 +370,7 @@ defmodule Pesque.MigrateTest do
 
   defp account_events(did), do: events_for(did, "#account")
   defp identity_events(did), do: events_for(did, "#identity")
+  defp sync_events(did), do: events_for(did, "#sync")
 
   defp events_for(did, type) do
     RepoStore.events_after(0)

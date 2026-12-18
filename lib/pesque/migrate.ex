@@ -22,6 +22,7 @@ defmodule Pesque.Migrate do
   alias Pesque.Crawl
   alias Pesque.Events
   alias Pesque.Migrate.Http
+  alias Pesque.Password
   alias Pesque.Plc
   alias Pesque.RepoImport
 
@@ -54,6 +55,7 @@ defmodule Pesque.Migrate do
     log = Keyword.get(opts, :log, &IO.puts/1)
     plc_token = Keyword.get(opts, :plc_token)
     invite_code = Keyword.get(opts, :invite_code)
+    did_resolver = Keyword.get(opts, :did_resolver, &Pesque.DidResolver.resolve/1)
 
     with {:ok, old_pds} <- fetch(opts, :old_pds),
          {:ok, handle} <- fetch(opts, :handle),
@@ -61,6 +63,7 @@ defmodule Pesque.Migrate do
          {:ok, password} <- fetch(opts, :password),
          {:ok, session} <- client.create_session(old_pds, handle, password),
          did = session.did,
+         :ok <- verify_old_pds(old_pds, did, did_resolver),
          :ok <- note(log, "opened a session on #{old_pds} for #{handle}"),
          {:ok, _user} <- ensure_account(did, handle, email, password, invite_code, log),
          :ok <- import_repo(client, old_pds, session.access_jwt, did, log),
@@ -116,12 +119,25 @@ defmodule Pesque.Migrate do
   end
 
   # A re-run reuses the account a previous run created, so the account step is
-  # the one place a migration is resumable rather than one-shot.
+  # the one place a migration is resumable rather than one-shot. An active
+  # account is not resumable: reusing it would overwrite a live repo, so it is
+  # refused. A deactivated account resumes only when the supplied password
+  # matches the local row.
   defp ensure_account(did, handle, email, password, invite_code, log) do
     case Accounts.get_user(did) do
-      %User{} = user ->
-        log.("account #{did} already exists; reusing it")
-        {:ok, user}
+      %User{active: true} ->
+        {:error, :account_exists}
+
+      %User{active: false} = user ->
+        if Password.verify(password, user.password_hash) do
+          log.("account #{did} already exists; resuming it")
+          {:ok, user}
+        else
+          {:error, :invalid_password}
+        end
+
+      %User{} ->
+        {:error, :account_exists}
 
       nil ->
         # An option is built only when a code was given: with none, the insert
@@ -138,6 +154,78 @@ defmodule Pesque.Migrate do
         end
     end
   end
+
+  # The old PDS is a URL the caller names, not the authority on where the DID
+  # lives. The DID document has to name the same server, or the move would ask
+  # an attacker's host for the repo and submit its bytes as the account's.
+  defp verify_old_pds(old_pds, did, did_resolver) do
+    with {:ok, document} <- did_resolver.(did),
+         {:ok, endpoint} <- pds_endpoint(document) do
+      if same_origin?(old_pds, endpoint) and
+           not same_origin?(old_pds, Pesque.service_endpoint()) do
+        :ok
+      else
+        {:error, :old_pds_mismatch}
+      end
+    else
+      {:error, reason} -> {:error, reason}
+      _other -> {:error, :old_pds_mismatch}
+    end
+  end
+
+  defp pds_endpoint(%{"service" => services}) when is_list(services) do
+    case Enum.find(services, &pds_service?/1) do
+      %{"serviceEndpoint" => endpoint} when is_binary(endpoint) and endpoint != "" ->
+        {:ok, endpoint}
+
+      _missing ->
+        :error
+    end
+  end
+
+  defp pds_endpoint(_document), do: :error
+
+  defp pds_service?(%{
+         "id" => id,
+         "type" => "AtprotoPersonalDataServer",
+         "serviceEndpoint" => endpoint
+       })
+       when is_binary(id) and is_binary(endpoint) do
+    pds_service_id?(id)
+  end
+
+  defp pds_service?(_service), do: false
+
+  defp pds_service_id?("#atproto_pds"), do: true
+  defp pds_service_id?(id), do: String.ends_with?(id, "#atproto_pds")
+
+  defp same_origin?(left, right) do
+    with {:ok, left_origin} <- origin(left),
+         {:ok, right_origin} <- origin(right) do
+      left_origin == right_origin
+    else
+      _error -> false
+    end
+  end
+
+  defp origin(url) when is_binary(url) do
+    uri = URI.parse(String.trim(url))
+
+    with scheme when scheme in ["http", "https"] <- downcase(uri.scheme),
+         host when is_binary(host) and host != "" <- downcase(uri.host) do
+      {:ok, {scheme, host, uri.port || default_port(scheme)}}
+    else
+      _other -> :error
+    end
+  end
+
+  defp origin(_url), do: :error
+
+  defp downcase(value) when is_binary(value), do: String.downcase(value)
+  defp downcase(_value), do: nil
+
+  defp default_port("https"), do: 443
+  defp default_port("http"), do: 80
 
   defp import_repo(client, old_pds, access_jwt, did, log) do
     with {:ok, car} <- client.get_repo(old_pds, access_jwt, did),
@@ -359,6 +447,10 @@ defmodule Pesque.Migrate.Http do
   # bounded.
   @max_redirects 5
 
+  # A cursor that never ends would keep a migration reading forever, so the
+  # pages are bounded and a cursor that repeats is refused.
+  @max_blob_pages 1_000
+
   @impl true
   def create_session(base_url, handle, password) do
     body = JSON.encode!(%{"identifier" => handle, "password" => password})
@@ -384,22 +476,38 @@ defmodule Pesque.Migrate.Http do
 
   @impl true
   def list_blobs(base_url, access_jwt, did) do
-    pages(base_url, access_jwt, did, nil, [])
+    pages(base_url, access_jwt, did, nil, [], MapSet.new(), 0)
   end
 
   # listBlobs answers one page (500 by default, 1000 at most) plus a cursor, and
   # a repo can hold thousands of blobs, so read every page rather than stopping
   # at the first: a short answer here is a silently incomplete move.
-  defp pages(base_url, access_jwt, did, cursor, acc) do
+  defp pages(base_url, access_jwt, did, cursor, acc, seen, page_count) do
     path = "/xrpc/com.atproto.sync.listBlobs?did=" <> encode(did) <> cursor_query(cursor)
 
     with {:ok, _headers, body} <- get(base_url, path, access_jwt, @json_max_bytes),
          {:ok, cids, next} <- blob_page(body) do
       acc = [cids | acc]
+      page_count = page_count + 1
 
       case next do
-        nil -> {:ok, acc |> Enum.reverse() |> List.flatten()}
-        cursor -> pages(base_url, access_jwt, did, cursor, acc)
+        nil ->
+          {:ok, acc |> Enum.reverse() |> List.flatten()}
+
+        cursor ->
+          if MapSet.member?(seen, cursor) or page_count >= @max_blob_pages do
+            {:error, :invalid_blob_cursor}
+          else
+            pages(
+              base_url,
+              access_jwt,
+              did,
+              cursor,
+              acc,
+              MapSet.put(seen, cursor),
+              page_count
+            )
+          end
       end
     end
   end
