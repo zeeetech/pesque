@@ -23,29 +23,19 @@ defmodule Pesque.OAuth.Grants do
   @doc """
   The grants a scope string carries.
 
-  `atproto` means full account access only when it is the whole scope string,
-  which is every token this server issued before granular scopes existed and
-  every "Login with atproto" client. When anything else is granted, that
-  other scope defines what the session may do and `atproto` is the profile
-  marker the atproto OAuth profile requires in the string: without this, one
-  always-present scope would silently widen every granular request back to
-  full access, and nothing a user unchecks on the consent page could narrow
-  anything.
+  `atproto` is strictly the profile marker and identity/login scope the atproto
+  OAuth profile requires in the string. It confers no resource grants on its
+  own and is always filtered out here, so a bare `atproto` token can do only
+  what any valid token can do, and a consent-page uncheck can narrow a request
+  all the way back to login. Full account access is the internal `full_access`
+  grant carried only by the account-password session scope.
   """
   @spec parse(binary() | nil) :: [Permission.t()]
   def parse(scope) when is_binary(scope) do
-    scopes = scope |> String.split(" ", trim: true) |> Enum.uniq()
-
-    case scopes do
-      ["atproto"] ->
-        [%Permission{resource: :atproto}]
-
-      _other ->
-        for scope <- scopes,
-            grant <- grant_of(scope),
-            grant.resource != :atproto do
-          grant
-        end
+    for scope <- scope |> String.split(" ", trim: true) |> Enum.uniq(),
+        grant <- grant_of(scope),
+        grant.resource != :atproto do
+      grant
     end
   end
 
@@ -54,16 +44,26 @@ defmodule Pesque.OAuth.Grants do
   @doc """
   The grants a legacy session token carries, decided by its scope claim.
 
-  com.atproto.access and the privileged app-password scope are the full
-  grant; com.atproto.appPass is the transition:generic grant set, which the
-  oauth spec defines as the app-password authorization level: records, blobs,
-  preferences, non-chat rpc, and nothing that manages the account, the
-  identity, or the email. Anything else (a scope this server never issued)
-  contributes nothing, the same leniency parse/1 gives an OAuth token.
+  com.atproto.access is the account password's full access, represented by the
+  internal `full_access` grant. com.atproto.appPassPrivileged is the transition
+  tiers (generic, chat and email), and com.atproto.appPass is
+  transition:generic, which the oauth spec defines as the app-password
+  authorization level: records, blobs, preferences and non-chat rpc. Neither
+  app-password tier reaches account management or identity changes. Anything
+  else (a scope this server never issued) contributes nothing, the same
+  leniency parse/1 gives an OAuth token.
   """
   @spec from_session_scope(binary() | nil) :: [Permission.t()]
-  def from_session_scope("com.atproto.access"), do: [%Permission{resource: :atproto}]
-  def from_session_scope("com.atproto.appPassPrivileged"), do: [%Permission{resource: :atproto}]
+  def from_session_scope("com.atproto.access"), do: [%Permission{resource: :full_access}]
+
+  def from_session_scope("com.atproto.appPassPrivileged") do
+    [
+      %Permission{resource: :transition_generic},
+      %Permission{resource: :transition_chat},
+      %Permission{resource: :transition_email}
+    ]
+  end
+
   def from_session_scope("com.atproto.appPass"), do: [%Permission{resource: :transition_generic}]
   def from_session_scope(_other), do: []
 
@@ -88,7 +88,7 @@ defmodule Pesque.OAuth.Grants do
   @spec email_visible?([Permission.t()]) :: boolean()
   def email_visible?(grants) do
     Enum.any?(grants, fn
-      %Permission{resource: :atproto} -> true
+      %Permission{resource: :full_access} -> true
       %Permission{resource: :transition_email} -> true
       %Permission{resource: :account, attr: :email} -> true
       _other -> false
@@ -108,7 +108,7 @@ defmodule Pesque.OAuth.Grants do
     method = Map.fetch!(@preferences, verb)
 
     Enum.any?(grants, fn
-      %Permission{resource: :atproto} -> true
+      %Permission{resource: :full_access} -> true
       %Permission{resource: :transition_generic} -> true
       %Permission{resource: :rpc, lxm: lxms} -> method in lxms
       _other -> false

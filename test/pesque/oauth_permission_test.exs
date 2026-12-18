@@ -269,16 +269,31 @@ defmodule Pesque.OAuth.PermissionTest do
   end
 
   describe "covers?" do
-    test "atproto covers everything, as the compatibility grant" do
+    test "atproto is an identity marker and covers no permission; full_access covers everything" do
+      atproto = %Permission{resource: :atproto}
+      full_access = %Permission{resource: :full_access}
+
       for required <- [
-            Permission.repo_required("app.example.post", [:delete]),
-            Permission.rpc_required(:any, "did:web:relay.example.com"),
-            Permission.blob_required("video/mp4"),
+            Permission.repo_required("app.example.post", [:create]),
+            Permission.repo_required("*", [:delete]),
+            Permission.blob_required("image/jpeg"),
+            Permission.rpc_required("app.example.get", "did:web:x.example#svc"),
+            Permission.rpc_required(:any, "did:web:x.example#svc"),
+            Permission.account_required(:email, :read),
+            Permission.account_required(:email, :manage),
+            Permission.account_required(:repo, :read),
             Permission.account_required(:repo, :manage),
+            Permission.identity_required(:handle),
             Permission.identity_required(:*)
           ] do
-        assert Permission.covers?(%Permission{resource: :atproto}, required)
+        refute Permission.covers?(atproto, required), inspect(required)
+        assert Permission.covers?(full_access, required), inspect(required)
       end
+    end
+
+    test "full_access is internal and cannot be named by an OAuth scope string" do
+      assert {:error, {:unknown_resource, "full_access"}} =
+               Permission.parse_scope("full_access")
     end
 
     test "transition:generic reaches records, blobs and non-chat rpc, and nothing above them" do

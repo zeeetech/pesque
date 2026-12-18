@@ -200,23 +200,26 @@ defmodule PesqueWeb.Plugs.Auth do
   # the credential kind before any grant is computed: an OAuth token is refused
   # however broad its grants, because minting credentials that outlive the
   # session that made them is the one escalation no permission in the grammar
-  # names, and a privileged app password is refused on create because creating
-  # credentials is what the account password is for.
+  # names. Creating an app password takes the account password itself, while
+  # listing and revoking also accept the privileged app-password tier.
   defp authorize(:session, %{"scope" => "com.atproto.access"} = claims, :full_session, _conn),
     do: {:ok, Grants.from_session_scope(claims["scope"])}
 
   defp authorize(:session, _claims, :full_session, _conn),
     do: {:error, {:insufficient_scope, "app passwords are created with the account password"}}
 
-  defp authorize(:session, claims, :app_password_management, _conn) do
-    grants = Grants.from_session_scope(claims["scope"])
-
-    if account_management?(grants) do
-      {:ok, grants}
-    else
-      {:error, {:insufficient_scope, "app password management (a privileged credential)"}}
-    end
+  defp authorize(
+         :session,
+         %{"scope" => scope} = claims,
+         :app_password_management,
+         _conn
+       )
+       when scope in ["com.atproto.access", "com.atproto.appPassPrivileged"] do
+    {:ok, Grants.from_session_scope(claims["scope"])}
   end
+
+  defp authorize(:session, _claims, :app_password_management, _conn),
+    do: {:error, {:insufficient_scope, "app password management (a privileged credential)"}}
 
   defp authorize(:session, claims, require, conn) do
     grants = Grants.from_session_scope(claims["scope"])
@@ -285,9 +288,10 @@ defmodule PesqueWeb.Plugs.Auth do
 
   # Account management has no granular permission today: the permission spec
   # defines no account attribute for hosting status. The tier is therefore
-  # reachable only by the atproto full grant. When the spec grows an
-  # attribute, this becomes one covers? clause and the router tags change.
-  defp account_management?(grants), do: Enum.any?(grants, &(&1.resource == :atproto))
+  # reachable only by the internal full_access grant the account password
+  # carries. When the spec grows an attribute, this becomes one covers? clause
+  # and the router tags change.
+  defp account_management?(grants), do: Enum.any?(grants, &(&1.resource == :full_access))
 
   defp preference_display(:get), do: "rpc:app.bsky.actor.getPreferences"
   defp preference_display(:put), do: "rpc:app.bsky.actor.putPreferences"

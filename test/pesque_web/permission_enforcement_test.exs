@@ -58,7 +58,7 @@ defmodule PesqueWeb.PermissionEnforcementTest do
 
     %{
       user: user,
-      full: oauth_token(user, "atproto"),
+      atproto: oauth_token(user, "atproto"),
       generic: oauth_token(user, "atproto transition:generic"),
       chat: oauth_token(user, "atproto transition:generic transition:chat.bsky"),
       email: oauth_token(user, "atproto transition:email"),
@@ -80,18 +80,21 @@ defmodule PesqueWeb.PermissionEnforcementTest do
   # getSession: any valid token, with the email gated in the controller.
 
   test "getSession answers any valid token and gates the email on the grants", ctx do
-    full = session_get(ctx.full)
+    full = session_get(ctx.session_token)
     assert full.status == 200
     assert Client.json(full)["email"]
+
+    atproto = session_get(ctx.atproto)
+    assert atproto.status == 200
+    refute Map.has_key?(Client.json(atproto), "email")
 
     assert Client.json(session_get(ctx.email))["email"]
     assert Client.json(session_get(ctx.session_token))["email"]
 
     # The generic transition is an app password, and an app password never
-    # saw the email. The legacy session tier is the same shape: the
-    # non-privileged app-password scope computes to transition:generic, so
-    # its gate answers identically, and the privileged tier is the full
-    # grant, as a password login is.
+    # saw the email. The non-privileged app-password scope computes to
+    # transition:generic, so its gate answers identically; the privileged
+    # tier adds transition:email and sees it, without gaining full access.
     generic = session_get(ctx.generic)
     assert generic.status == 200
     refute Map.has_key?(Client.json(generic), "email")
@@ -106,6 +109,65 @@ defmodule PesqueWeb.PermissionEnforcementTest do
   test "getSession with no token is 401" do
     conn = xrpc_get("/xrpc/com.atproto.server.getSession")
     assert conn.status == 401
+  end
+
+  # A bare atproto OAuth token is an identity/login marker. It is a valid
+  # token, but it carries no repo, blob, rpc, account or identity permission,
+  # and it must not reveal the email.
+
+  test "a bare atproto OAuth token is an identity marker, not a superuser", ctx do
+    session = session_get(ctx.atproto)
+    assert session.status == 200
+    refute Map.has_key?(Client.json(session), "email")
+
+    conn = create_record(ctx.atproto, ctx.user.did, "app.bsky.feed.post")
+    assert conn.status == 403
+    assert Client.json(conn)["error"] == "InsufficientScope"
+
+    conn = upload_blob(ctx.atproto, "hello", "image/jpeg")
+    assert conn.status == 403
+    assert Client.json(conn)["error"] == "InsufficientScope"
+
+    conn = service_auth(ctx.atproto, "did:web:relay.example.com", "app.bsky.feed.getFeedSkeleton")
+    assert conn.status == 403
+    assert Client.json(conn)["error"] == "InsufficientScope"
+
+    conn =
+      authorized_post(ctx.atproto, "/xrpc/com.atproto.identity.updateHandle", %{
+        "handle" => "moved.example.com"
+      })
+
+    assert conn.status == 403
+    assert Client.json(conn)["error"] == "InsufficientScope"
+
+    conn = authorized_post(ctx.atproto, "/xrpc/com.atproto.server.deactivateAccount", %{})
+    assert conn.status == 403
+    assert Client.json(conn)["error"] == "InsufficientScope"
+
+    conn = authorized_post(ctx.atproto, "/xrpc/com.atproto.server.createInviteCodes", %{})
+    assert conn.status == 403
+    assert Client.json(conn)["error"] == "InsufficientScope"
+  end
+
+  test "unchecking a requested repo scope narrows the token, and the write is refused", ctx do
+    scope = "atproto repo:app.bsky.feed.post?action=create"
+    key = Client.dpop_key()
+
+    granted = narrowed_oauth_token(ctx.user, key, scope, [])
+    assert granted.scope == "atproto"
+
+    conn = create_record(granted, ctx.user.did, "app.bsky.feed.post")
+    assert conn.status == 403
+    assert Client.json(conn)["error"] == "InsufficientScope"
+
+    # The same flow with the box ticked still writes: the narrowing is what
+    # refused the request, not a broken token.
+    approved =
+      narrowed_oauth_token(ctx.user, Client.dpop_key(), scope, [
+        "repo:app.bsky.feed.post?action=create"
+      ])
+
+    assert create_record(approved, ctx.user.did, "app.bsky.feed.post").status == 200
   end
 
   # getServiceAuth: an rpc permission naming the lxm and the audience.
@@ -145,7 +207,12 @@ defmodule PesqueWeb.PermissionEnforcementTest do
                "this token does not grant rpc?lxm=*&aud=did:web:relay.example.com"
     end
 
-    assert service_auth(ctx.full, "did:web:relay.example.com", nil).status == 200
+    conn = service_auth(ctx.atproto, "did:web:relay.example.com", nil)
+    assert conn.status == 403
+
+    assert Client.json(conn)["message"] ==
+             "this token does not grant rpc?lxm=*&aud=did:web:relay.example.com"
+
     assert service_auth(ctx.session_token, "did:web:relay.example.com", nil).status == 200
   end
 
@@ -170,11 +237,19 @@ defmodule PesqueWeb.PermissionEnforcementTest do
 
   # getRecommendedDidCredentials: identity:handle.
 
-  test "getRecommendedDidCredentials passes to identity:handle and to atproto", ctx do
+  test "getRecommendedDidCredentials passes to identity:handle and full access, not bare atproto",
+       ctx do
     assert authorized_get(ctx.identity, "/xrpc/com.atproto.identity.getRecommendedDidCredentials").status ==
              200
 
-    assert authorized_get(ctx.full, "/xrpc/com.atproto.identity.getRecommendedDidCredentials").status ==
+    conn = authorized_get(ctx.atproto, "/xrpc/com.atproto.identity.getRecommendedDidCredentials")
+    assert conn.status == 403
+    assert Client.json(conn)["message"] == "this token does not grant identity:handle"
+
+    assert xrpc_get(
+             "/xrpc/com.atproto.identity.getRecommendedDidCredentials",
+             ctx.session_token
+           ).status ==
              200
   end
 
@@ -191,44 +266,67 @@ defmodule PesqueWeb.PermissionEnforcementTest do
     assert authorized_get(ctx.generic, "/xrpc/com.atproto.repo.listMissingBlobs").status == 200
   end
 
-  # Account management: the atproto tier, and nothing else.
+  # Account management: only the account-password full_access grant, and
+  # nothing else.
 
-  test "requestAccountDelete passes to atproto and answers 403 to a narrower grant", ctx do
-    assert authorized_post(ctx.full, "/xrpc/com.atproto.server.requestAccountDelete", %{}).status ==
+  test "requestAccountDelete passes to full access and answers 403 to atproto and narrower grants",
+       ctx do
+    assert xrpc_post("/xrpc/com.atproto.server.requestAccountDelete", %{}, ctx.session_token).status ==
              200
 
-    conn =
-      authorized_post(ctx.generic, "/xrpc/com.atproto.server.requestAccountDelete", %{})
+    for sess <- [ctx.atproto, ctx.generic] do
+      conn = authorized_post(sess, "/xrpc/com.atproto.server.requestAccountDelete", %{})
 
-    assert conn.status == 403
+      assert conn.status == 403
 
-    assert Client.json(conn)["message"] ==
-             "this token does not grant account management (the atproto scope)"
+      assert Client.json(conn)["message"] ==
+               "this token does not grant account management (the atproto scope)"
+    end
   end
 
-  test "deleteAccount with atproto reaches the controller's own validation", ctx do
-    conn = authorized_post(ctx.full, "/xrpc/com.atproto.server.deleteAccount", %{})
+  test "deleteAccount requires full access and then reaches the controller's own validation",
+       ctx do
+    conn = authorized_post(ctx.atproto, "/xrpc/com.atproto.server.deleteAccount", %{})
+    assert conn.status == 403
+    assert Client.json(conn)["error"] == "InsufficientScope"
 
+    conn = xrpc_post("/xrpc/com.atproto.server.deleteAccount", %{}, ctx.session_token)
     assert conn.status == 400
     assert Client.json(conn)["error"] == "InvalidRequest"
   end
 
-  test "deactivate and activate pass to atproto and 403 to the generic transition", ctx do
+  test "deactivate and activate require full access and 403 to atproto and the generic transition",
+       ctx do
     user = create_repo_account("deactivatable")
     sess = oauth_token(user, "atproto")
 
-    assert authorized_post(sess, "/xrpc/com.atproto.server.deactivateAccount", %{}).status == 200
-    assert authorized_post(sess, "/xrpc/com.atproto.server.activateAccount", %{}).status == 200
+    for path <- [
+          "/xrpc/com.atproto.server.deactivateAccount",
+          "/xrpc/com.atproto.server.activateAccount"
+        ] do
+      conn = authorized_post(sess, path, %{})
+      assert conn.status == 403, path
+      assert Client.json(conn)["error"] == "InsufficientScope"
+    end
 
     conn = authorized_post(ctx.generic, "/xrpc/com.atproto.server.deactivateAccount", %{})
     assert conn.status == 403
+
+    account_session = token(user)
+
+    assert xrpc_post("/xrpc/com.atproto.server.deactivateAccount", %{}, account_session).status ==
+             200
+
+    assert xrpc_post("/xrpc/com.atproto.server.activateAccount", %{}, account_session).status ==
+             200
   end
 
-  test "createInviteCodes answers 403 to a grant that is not the atproto tier", ctx do
-    conn = authorized_post(ctx.generic, "/xrpc/com.atproto.server.createInviteCodes", %{})
-
-    assert conn.status == 403
-    assert Client.json(conn)["error"] == "InsufficientScope"
+  test "createInviteCodes answers 403 to every OAuth grant, bare atproto included", ctx do
+    for sess <- [ctx.atproto, ctx.generic] do
+      conn = authorized_post(sess, "/xrpc/com.atproto.server.createInviteCodes", %{})
+      assert conn.status == 403
+      assert Client.json(conn)["error"] == "InsufficientScope"
+    end
   end
 
   # Repo writes: one requirement per action, named by collection.
@@ -464,8 +562,8 @@ defmodule PesqueWeb.PermissionEnforcementTest do
 
   # The app-password tiers over the plug: a non-privileged one is exactly
   # transition:generic, so every row the generic OAuth token answers 403 to
-  # answers 403 to it, and a privileged one is the full grant, so it goes
-  # where a password login goes.
+  # answers 403 to it. A privileged one adds the chat and email transition
+  # tiers, but neither tier reaches account management or identity changes.
 
   test "an app-password session writes records as its tier says", ctx do
     conn = create_record(ctx.app_token, ctx.user.did, "app.bsky.feed.post")
@@ -477,21 +575,19 @@ defmodule PesqueWeb.PermissionEnforcementTest do
              200
   end
 
-  test "account management answers 403 to the non-privileged app-password tier", ctx do
-    for path <- [
+  test "account management answers 403 to both app-password tiers", ctx do
+    for sess <- [ctx.app_token, ctx.app_privileged_token],
+        path <- [
           "/xrpc/com.atproto.server.requestAccountDelete",
           "/xrpc/com.atproto.server.deactivateAccount"
         ] do
-      conn = xrpc_post(path, %{}, ctx.app_token)
+      conn = xrpc_post(path, %{}, sess)
 
       assert conn.status == 403, path
 
       assert Client.json(conn)["message"] ==
                "this token does not grant account management (the atproto scope)"
     end
-
-    assert xrpc_post("/xrpc/com.atproto.server.deactivateAccount", %{}, ctx.app_privileged_token).status ==
-             200
   end
 
   test "identity answers 403 to the non-privileged app-password tier", ctx do
@@ -544,6 +640,57 @@ defmodule PesqueWeb.PermissionEnforcementTest do
       token: Client.json(granted.token_conn)["access_token"],
       nonce: Client.nonce_from(granted.token_conn)
     }
+  end
+
+  # PAR, consent with an explicit set of ticked boxes, and an exchange. The
+  # returned session carries the granted scope so a test can pin the narrowing
+  # before making the request it expects to be refused.
+  defp narrowed_oauth_token(user, key, requested_scope, ticked_scopes) do
+    client_id = Client.client_id(scope: requested_scope)
+    pushed = Client.par(key, client_id: client_id, scope: requested_scope)
+
+    conn =
+      Client.decide_scopes(
+        pushed.request_uri,
+        client_id,
+        user.handle,
+        ticked_scopes
+      )
+
+    assert conn.status == 302
+
+    exchanged =
+      Client.exchange(
+        key,
+        %{
+          "grant_type" => "authorization_code",
+          "client_id" => client_id,
+          "code" => returned_code(conn),
+          "code_verifier" => pushed.verifier,
+          "redirect_uri" => pushed.params["redirect_uri"]
+        },
+        nonce: pushed.nonce
+      )
+
+    assert exchanged.status == 200
+    body = Client.json(exchanged)
+
+    %{
+      key: key,
+      token: body["access_token"],
+      nonce: Client.nonce_from(exchanged),
+      scope: body["scope"]
+    }
+  end
+
+  defp returned_code(conn) do
+    conn
+    |> get_resp_header("location")
+    |> hd()
+    |> URI.parse()
+    |> Map.fetch!(:query)
+    |> URI.decode_query()
+    |> Map.fetch!("code")
   end
 
   # An app-password session token, minted the way the domain mints one: the

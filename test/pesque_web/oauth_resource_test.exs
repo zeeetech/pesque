@@ -31,8 +31,8 @@ defmodule PesqueWeb.OAuthResourceTest do
     # not reach. That makes it the operator's endpoint now, so this account is
     # named as the operator. What these tests assert is the auth plug, which
     # runs first and halts on its own: a 403 InsufficientScope is still decided
-    # before the admin plug is ever reached, and a 200 still means the scope and
-    # the proof were both accepted.
+    # before the admin plug is ever reached, and a 200 (for the legacy session
+    # token) means the proof was accepted.
     Application.put_env(:pesque, :admin_dids, [user.did])
     on_exit(fn -> Application.delete_env(:pesque, :admin_dids) end)
 
@@ -167,9 +167,8 @@ defmodule PesqueWeb.OAuthResourceTest do
 
   describe "the token's scope" do
     setup ctx do
-      # atproto on its own, without the compatibility scope. The default
-      # client in these tests asks for both, and asking for both is asking
-      # for the narrower of the two.
+      # atproto on its own, without the compatibility scope: a login-only
+      # marker that confers no resource grants.
       key = Client.dpop_key()
 
       granted =
@@ -185,7 +184,7 @@ defmodule PesqueWeb.OAuthResourceTest do
       })
     end
 
-    test "a token granted only atproto reaches the account routes", ctx do
+    test "a token granted only atproto cannot reach the account routes", ctx do
       conn =
         authorized(
           ctx,
@@ -197,8 +196,9 @@ defmodule PesqueWeb.OAuthResourceTest do
           nonce: ctx.atproto.nonce
         )
 
-      assert conn.status == 200
-      assert length(Client.json(conn)["codes"]) == 1
+      assert conn.status == 403
+      assert Client.json(conn)["error"] == "InsufficientScope"
+      assert challenge(conn) =~ ~s(error="insufficient_scope")
     end
 
     test "a token also granted transition:generic cannot", ctx do
@@ -225,11 +225,11 @@ defmodule PesqueWeb.OAuthResourceTest do
     end
 
     test "the mapping is written down in one place" do
-      assert Grants.parse("atproto") == [%Permission{resource: :atproto}]
+      assert Grants.parse("atproto") == []
 
-      # atproto is the full grant only when it is the whole string; beside
-      # another scope it is the profile marker and the other scope is the
-      # grant, which is what makes a consent-page uncheck able to narrow.
+      # atproto is the profile/identity login marker and confers no resource
+      # grants on its own; the other scope is the grant, which is what makes a
+      # consent-page uncheck able to narrow all the way back to login.
       assert Grants.parse("atproto transition:generic") == [
                %Permission{resource: :transition_generic}
              ]

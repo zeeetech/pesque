@@ -154,7 +154,8 @@ defmodule PesqueWeb.OAuth.PermissionSetsFlowTest do
     assert Client.json(exchanged)["scope"] == "atproto"
 
     {:ok, claims} = OAuth.verify_access_token(Client.json(exchanged)["access_token"])
-    assert claims["grants"] == "atproto"
+    assert claims["grants"] == ""
+    assert Grants.parse(claims["grants"]) == []
   end
 
   test "a set that stopped being resolvable fails the decision, not the exchange", ctx do

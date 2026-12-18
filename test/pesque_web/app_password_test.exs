@@ -2,9 +2,9 @@ defmodule PesqueWeb.AppPasswordTest do
   @moduledoc """
   The app-password endpoints over real requests, and the tier matrix they sit
   in: a non-privileged app-password session is exactly the transition:generic
-  grant set, a privileged one is the full grant minus the ability to create
-  app passwords, and OAuth tokens are refused on all three endpoints however
-  broad their grants.
+  grant set, a privileged one adds the chat and email transition tiers while
+  still lacking account management, identity, imports and invites, and OAuth
+  tokens are refused on all three endpoints however broad their grants.
 
   The fixture tokens are minted through createSession over HTTP with the
   credentials create_app_password/3 answered, so the scope claim is produced
@@ -224,70 +224,45 @@ defmodule PesqueWeb.AppPasswordTest do
     assert conn.status == 200
   end
 
-  test "importRepo answers 403 to the reduced tier and reaches the controller for the privileged one",
-       ctx do
-    conn = post_xrpc("/xrpc/com.atproto.repo.importRepo", %{}, ctx.app_token)
+  test "importRepo answers 403 to both app-password tiers", ctx do
+    for sess <- [ctx.app_token, ctx.priv_token] do
+      conn = post_xrpc("/xrpc/com.atproto.repo.importRepo", %{}, sess)
 
-    assert conn.status == 403
-    assert error_name(conn) == "InsufficientScope"
-
-    conn = post_xrpc("/xrpc/com.atproto.repo.importRepo", %{}, ctx.priv_token)
-
-    assert conn.status == 400
-    assert error_name(conn) == "InvalidRequest"
+      assert conn.status == 403
+      assert error_name(conn) == "InsufficientScope"
+    end
   end
 
-  test "identity:handle endpoints answer 403 to the reduced tier", ctx do
-    conn = get_xrpc("/xrpc/com.atproto.identity.getRecommendedDidCredentials", ctx.app_token)
+  test "identity:handle endpoints answer 403 to both app-password tiers", ctx do
+    for sess <- [ctx.app_token, ctx.priv_token] do
+      conn = get_xrpc("/xrpc/com.atproto.identity.getRecommendedDidCredentials", sess)
 
-    assert conn.status == 403
-    assert error_name(conn) == "InsufficientScope"
+      assert conn.status == 403
+      assert error_name(conn) == "InsufficientScope"
 
-    conn =
-      post_xrpc(
-        "/xrpc/com.atproto.identity.updateHandle",
-        %{"handle" => "other.example.com"},
-        ctx.app_token
-      )
+      conn =
+        post_xrpc(
+          "/xrpc/com.atproto.identity.updateHandle",
+          %{"handle" => "other.example.com"},
+          sess
+        )
 
-    assert conn.status == 403
-
-    # The privileged tier reaches them, exactly like a password login.
-    conn = get_xrpc("/xrpc/com.atproto.identity.getRecommendedDidCredentials", ctx.priv_token)
-    assert conn.status == 200
-
-    conn = post_xrpc("/xrpc/com.atproto.identity.updateHandle", %{}, ctx.priv_token)
-
-    assert conn.status == 400
-    assert error_name(conn) == "InvalidRequest"
+      assert conn.status == 403
+      assert error_name(conn) == "InsufficientScope"
+    end
   end
 
-  test "identity:* endpoints answer 403 to the reduced tier and reach the controller for the privileged one",
-       ctx do
-    for path <- [
+  test "identity:* endpoints answer 403 to both app-password tiers", ctx do
+    for sess <- [ctx.app_token, ctx.priv_token],
+        path <- [
           "/xrpc/com.atproto.identity.submitPlcOperation",
           "/xrpc/com.atproto.identity.requestPlcOperationSignature",
           "/xrpc/com.atproto.identity.signPlcOperation"
         ] do
-      conn = post_xrpc(path, %{}, ctx.app_token)
+      conn = post_xrpc(path, %{}, sess)
 
       assert conn.status == 403, path
       assert error_name(conn) == "InsufficientScope"
-    end
-
-    # The privileged tier reaches the controller rather than being refused by
-    # the plug with a 403. What the controller answers depends on the params
-    # (an empty body is missing the operation, or the plc token), so the pin is
-    # that it is not the plug's InsufficientScope, not a specific status.
-    for path <- [
-          "/xrpc/com.atproto.identity.submitPlcOperation",
-          "/xrpc/com.atproto.identity.requestPlcOperationSignature",
-          "/xrpc/com.atproto.identity.signPlcOperation"
-        ] do
-      conn = post_xrpc(path, %{}, ctx.priv_token)
-
-      assert conn.status != 403, path
-      refute error_name(conn) == "InsufficientScope"
     end
   end
 
@@ -308,48 +283,117 @@ defmodule PesqueWeb.AppPasswordTest do
     end
   end
 
-  test "the privileged tier passes account management, deactivate and activate included", _ctx do
+  test "the privileged tier answers 403 on account management, deactivate and activate", _ctx do
     scratch = create_repo_account("scratch")
     {:ok, scratch_credential} = Accounts.create_app_password(scratch, "scratch-app", true)
     priv = login(scratch.handle, scratch_credential.password)["accessJwt"]
 
-    conn = post_xrpc("/xrpc/com.atproto.server.deactivateAccount", %{}, priv)
-    assert conn.status == 200
+    for path <- [
+          "/xrpc/com.atproto.server.deactivateAccount",
+          "/xrpc/com.atproto.server.activateAccount",
+          "/xrpc/com.atproto.server.requestAccountDelete",
+          "/xrpc/com.atproto.server.deleteAccount"
+        ] do
+      conn = post_xrpc(path, %{}, priv)
 
-    conn = post_xrpc("/xrpc/com.atproto.server.activateAccount", %{}, priv)
-    assert conn.status == 200
-
-    conn = post_xrpc("/xrpc/com.atproto.server.requestAccountDelete", %{}, priv)
-    assert conn.status == 200
-
-    # deleteAccount still demands the account password and a deletion token
-    # in the controller: passing the plug is not passing the flow.
-    conn = post_xrpc("/xrpc/com.atproto.server.deleteAccount", %{}, priv)
-    assert conn.status == 400
-    assert error_name(conn) == "InvalidRequest"
+      assert conn.status == 403, path
+      assert error_name(conn) == "InsufficientScope", path
+    end
   end
 
-  test "createInviteCodes: the reduced tier is 403 even on the operator list", ctx do
-    Application.put_env(:pesque, :admin_dids, [ctx.user.did])
+  test "a privileged app password cannot manage the account, identity, imports or invites", ctx do
+    for path <- [
+          "/xrpc/com.atproto.server.requestAccountDelete",
+          "/xrpc/com.atproto.server.deleteAccount",
+          "/xrpc/com.atproto.server.deactivateAccount",
+          "/xrpc/com.atproto.server.activateAccount",
+          "/xrpc/com.atproto.server.createInviteCodes",
+          "/xrpc/com.atproto.repo.importRepo"
+        ] do
+      conn = post_xrpc(path, %{}, ctx.priv_token)
 
-    on_exit(fn -> Application.delete_env(:pesque, :admin_dids) end)
+      assert conn.status == 403, path
+      assert error_name(conn) == "InsufficientScope", path
+    end
 
-    conn = post_xrpc("/xrpc/com.atproto.server.createInviteCodes", %{}, ctx.app_token)
+    conn =
+      post_xrpc(
+        "/xrpc/com.atproto.identity.updateHandle",
+        %{"handle" => "moved.example.com"},
+        ctx.priv_token
+      )
 
     assert conn.status == 403
     assert error_name(conn) == "InsufficientScope"
 
-    # The privileged tier passes the auth plug; the admin plug is next in the
-    # pipeline and this test's account is on the list, so the controller
-    # answers.
+    for path <- [
+          "/xrpc/com.atproto.identity.requestPlcOperationSignature",
+          "/xrpc/com.atproto.identity.signPlcOperation",
+          "/xrpc/com.atproto.identity.submitPlcOperation"
+        ] do
+      conn = post_xrpc(path, %{}, ctx.priv_token)
+
+      assert conn.status == 403, path
+      assert error_name(conn) == "InsufficientScope", path
+    end
+
+    conn = get_xrpc("/xrpc/com.atproto.identity.getRecommendedDidCredentials", ctx.priv_token)
+    assert conn.status == 403
+    assert error_name(conn) == "InsufficientScope"
+  end
+
+  test "a privileged app password still reaches the transition tiers", ctx do
+    conn = get_xrpc("/xrpc/com.atproto.server.getSession", ctx.priv_token)
+    assert conn.status == 200
+    assert JSON.decode!(conn.resp_body)["email"]
+
     conn =
-      post_xrpc(
-        "/xrpc/com.atproto.server.createInviteCodes",
-        %{"codeCount" => 1, "useCount" => 1},
+      get_xrpc(
+        "/xrpc/com.atproto.server.getServiceAuth?aud=did:web:chat.example.com&lxm=chat.bsky.convo.getMessages",
         ctx.priv_token
       )
 
     assert conn.status == 200
+
+    conn =
+      post_xrpc(
+        "/xrpc/com.atproto.repo.createRecord",
+        %{
+          "repo" => ctx.user.did,
+          "collection" => "app.bsky.feed.post",
+          "record" => post_record("from a privileged app password")
+        },
+        ctx.priv_token
+      )
+
+    assert conn.status == 200
+    assert JSON.decode!(conn.resp_body)["uri"]
+
+    assert get_xrpc("/xrpc/com.atproto.server.listAppPasswords", ctx.priv_token).status == 200
+
+    conn =
+      post_xrpc("/xrpc/com.atproto.server.revokeAppPassword", %{"name" => "n"}, ctx.priv_token)
+
+    assert conn.status == 200
+  end
+
+  test "createInviteCodes answers 403 to both app-password tiers, even on the operator list",
+       ctx do
+    Application.put_env(:pesque, :admin_dids, [ctx.user.did])
+
+    on_exit(fn -> Application.delete_env(:pesque, :admin_dids) end)
+
+    for sess <- [ctx.app_token, ctx.priv_token] do
+      conn =
+        post_xrpc(
+          "/xrpc/com.atproto.server.createInviteCodes",
+          %{"codeCount" => 1, "useCount" => 1},
+          sess
+        )
+
+      assert conn.status == 403
+      assert error_name(conn) == "InsufficientScope"
+    end
   end
 
   test "createAppPassword is refused to every session but a password login", ctx do
@@ -473,7 +517,7 @@ defmodule PesqueWeb.AppPasswordTest do
 
   # The escalation pin: the OAuth authorize page keeps calling
   # verify_login/2, the account password only. An app password that approved
-  # an OAuth request would hand a non-privileged credential a full atproto
+  # an OAuth request would hand a non-privileged credential a full_access
   # token, which is the app-password reduction undone through the front door.
   test "the OAuth authorize page refuses an app password and the request survives", ctx do
     key = Client.dpop_key()

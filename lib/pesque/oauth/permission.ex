@@ -40,6 +40,9 @@ defmodule Pesque.OAuth.Permission do
   @type t :: %__MODULE__{}
   @type resource ::
           :atproto
+          # Internal only: the account-password session's full grant. Never
+          # parsed from an OAuth scope string.
+          | :full_access
           | :transition_generic
           | :transition_chat
           | :transition_email
@@ -625,11 +628,13 @@ defmodule Pesque.OAuth.Permission do
   Whether a granted permission covers a required one.
 
   The required side is always concrete, built by the `*_required` builders.
-  `atproto` covers everything: it is the compatibility grant, the meaning
-  every token this server ever issued relies on.
+  `full_access` is the internal account-password grant and covers everything.
+  `atproto` is only the OAuth profile marker and covers no permission on its
+  own.
   """
   @spec covers?(t(), t()) :: boolean()
-  def covers?(%Permission{resource: :atproto}, _required), do: true
+  def covers?(%Permission{resource: :full_access}, _required), do: true
+  def covers?(%Permission{resource: :atproto}, _required), do: false
 
   def covers?(%Permission{resource: :transition_generic}, %Permission{resource: :repo}), do: true
 

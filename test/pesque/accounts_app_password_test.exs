@@ -157,13 +157,15 @@ defmodule Pesque.Accounts.AppPasswordTest do
     assert scope_claim(priv_session.access_jwt) == "com.atproto.appPassPrivileged"
 
     # The grants the non-privileged tier computes to are exactly
-    # transition:generic; the privileged one is the full grant, the same list
-    # a password-login session carries.
+    # transition:generic; the privileged one adds the chat and email
+    # transition tiers, never the account password's full_access.
     assert Grants.from_session_scope(scope_claim(session.access_jwt)) ==
              Grants.parse("atproto transition:generic")
 
     assert Grants.from_session_scope(scope_claim(priv_session.access_jwt)) == [
-             %Permission{resource: :atproto}
+             %Permission{resource: :transition_generic},
+             %Permission{resource: :transition_chat},
+             %Permission{resource: :transition_email}
            ]
 
     # The refresh row names the credential, so revocation can find it.
