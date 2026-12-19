@@ -117,9 +117,12 @@ jobs:
           version=1.0.0
           sed "s/@VERSION@/$version/g" deploy/compose/compose.yaml > "$work/compose.yaml"
           cp pesque.conf.example "$work/pesque.conf"
+          cp deploy/compose/Caddyfile.example "$work/Caddyfile"
           mkdir "$work/backups"
           docker compose --project-directory "$work" \
             --file "$work/compose.yaml" config --quiet
+          docker compose --project-directory "$work" \
+            --file "$work/compose.yaml" --profile caddy config --quiet
 
       - name: Build and exercise the real image
         run: deploy/compose/smoke.sh

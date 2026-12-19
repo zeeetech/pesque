@@ -34,7 +34,7 @@ usage: pesque <command> [arguments]
   backup                            write an archive under the backup directory
   restore ARCHIVE_NAME [--dry-run]  restore cold from the backup directory
   health                            check the running container without starting it
-  <domain command>                  run a command in a one-off container
+  <domain command>                  run a Pesque CLI command (execs into the running container when up)
 
 Lifecycle belongs to systemd:
   sudo systemctl stop pesque
@@ -48,6 +48,54 @@ need_docker() {
   docker info >/dev/null 2>&1 || die 3 "the Docker daemon is not running"
 }
 
+strip_trailing_slash() {
+  stripped=${1%/}
+  if [ -n "$stripped" ]; then
+    printf '%s' "$stripped"
+  else
+    printf '/'
+  fi
+}
+
+container_ready_for_exec() {
+  expected_data_dir=$(strip_trailing_slash "$data_dir")
+  expected_backup_dir=$(strip_trailing_slash "$backup_dir")
+
+  inspect_info=$(docker inspect --format \
+    'state={{.State.Running}} {{.State.Paused}} {{.State.Restarting}} {{.Config.Image}}{{"\n"}}{{range .Mounts}}mount={{.Destination}}={{.Source}}{{"\n"}}{{end}}' \
+    "$container" 2>/dev/null) || return 1
+
+  inspect_state=''
+  has_data=0
+  has_config=0
+  has_backups=0
+
+  while IFS= read -r line; do
+    case "$line" in
+      state=*) inspect_state=${line#state=} ;;
+      "mount=/data=$expected_data_dir") has_data=1 ;;
+      "mount=/data/pesque.conf=$config_file") has_config=1 ;;
+      "mount=/backups=$expected_backup_dir") has_backups=1 ;;
+    esac
+  done <<EOF
+$inspect_info
+EOF
+
+  [ "$inspect_state" = "true false false $image" ] &&
+    [ "$has_data" -eq 1 ] &&
+    [ "$has_config" -eq 1 ] &&
+    [ "$has_backups" -eq 1 ]
+}
+
+docker_exec() {
+  if [ -t 0 ] && [ -t 1 ]; then
+    set -- -it "$@"
+  else
+    set -- -i "$@"
+  fi
+  docker exec "$@"
+}
+
 docker_run() {
   if [ -t 0 ] && [ -t 1 ]; then
     set -- -it "$@"
@@ -57,9 +105,7 @@ docker_run() {
   docker run --rm "$@"
 }
 
-run_container() {
-  need_docker
-  require_storage
+run_container_direct() {
   docker_run \
     --user "$user_spec" \
     --workdir /data \
@@ -72,6 +118,45 @@ run_container() {
     "$@"
 }
 
+run_container() {
+  need_docker
+  require_storage
+  run_container_direct "$@"
+}
+
+run_cli() {
+  need_docker
+  require_storage
+  if container_ready_for_exec; then
+    docker_exec \
+      --user "$user_spec" \
+      --workdir /data \
+      --env PDS_CONFIG=/data/pesque.conf \
+      --env HOME=/data \
+      "$container" /app/bin/cli "$@"
+  else
+    run_container_direct "$image" "$@"
+  fi
+}
+
+run_cli_with_env() {
+  env_key=$1
+  shift
+  need_docker
+  require_storage
+  if container_ready_for_exec; then
+    docker_exec \
+      --user "$user_spec" \
+      --workdir /data \
+      --env PDS_CONFIG=/data/pesque.conf \
+      --env HOME=/data \
+      --env "$env_key" \
+      "$container" /app/bin/cli "$@"
+  else
+    run_container_direct --env "$env_key" "$image" "$@"
+  fi
+}
+
 run_domain() {
   verb=$1
   shift
@@ -79,16 +164,16 @@ run_domain() {
   case "$verb" in
     migrate)
       if [ "${MIGRATE_PLC_TOKEN+x}" = x ]; then
-        run_container --env MIGRATE_PLC_TOKEN "$image" migrate "$@"
+        run_cli_with_env MIGRATE_PLC_TOKEN migrate "$@"
       else
-        run_container "$image" migrate "$@"
+        run_cli migrate "$@"
       fi
       ;;
     account)
-      run_container "$image" account "$@"
+      run_cli account "$@"
       ;;
     *)
-      run_container "$image" "$verb" "$@"
+      run_cli "$verb" "$@"
       ;;
   esac
 }
@@ -124,7 +209,7 @@ backup() {
   fi
 
   printf 'Backups: %s on host, /backups in container\n' "$backup_dir"
-  run_container "$image" backup --out /backups
+  run_cli backup --out /backups
 }
 
 restore() {
@@ -156,7 +241,7 @@ restore() {
     run_container "$image" restore "$container_archive" ||
       return $?
   else
-    run_container "$image" restore --dry-run "$container_archive" ||
+    run_cli restore --dry-run "$container_archive" ||
       return $?
   fi
 }

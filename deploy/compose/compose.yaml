@@ -33,7 +33,39 @@ services:
         max-size: "50m"
         max-file: "4"
 
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["caddy"]
+    restart: unless-stopped
+    depends_on:
+      pesque:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - type: bind
+        source: ./Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: caddy-data
+        target: /data
+      - type: volume
+        source: caddy-config
+        target: /config
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "4"
+
 volumes:
   data:
     # This stable name reuses the volume created by the previous Docker CLI.
     name: pesque-data
+  caddy-data:
+  caddy-config:

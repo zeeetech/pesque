@@ -61,13 +61,21 @@ sed "s/^name: pesque$/name: pesque-smoke-$run_id/; s/@VERSION@/ci-$run_id/g; s/1
   "$repo/deploy/compose/compose.yaml" >"$bundle/compose.yaml"
 cp "$repo/deploy/compose/pesque" "$bundle/pesque"
 cp "$repo/pesque.conf.example" "$bundle/pesque.conf.example"
+cp "$repo/deploy/compose/Caddyfile.example" "$bundle/Caddyfile.example"
 chmod 755 "$bundle/pesque"
 
 "$bundle/pesque" init
+[ -f "$bundle/Caddyfile" ] || { printf 'error: init did not create Caddyfile\n' >&2; exit 1; }
+compose --profile caddy config --quiet
 sed 's/^port = .*/port = 4567/' "$bundle/pesque.conf" >"$bundle/pesque.conf.new"
 mv "$bundle/pesque.conf.new" "$bundle/pesque.conf"
 compose up --detach --wait --wait-timeout 60
+[ -z "$(compose ps --quiet caddy)" ] || {
+  printf 'error: default compose up unexpectedly started caddy\n' >&2
+  exit 1
+}
 "$bundle/pesque" config validate
+"$bundle/pesque" status --json >/dev/null
 "$bundle/pesque" backup
 check_backup_permissions
 
@@ -109,6 +117,7 @@ fi
 }
 
 compose stop pesque
+"$bundle/pesque" status --json >/dev/null
 "$bundle/pesque" restore "$archive"
 [ -z "$(compose ps --quiet pesque)" ] || {
   printf 'error: restore started the service\n' >&2

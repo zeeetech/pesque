@@ -93,6 +93,7 @@ jobs:
           chmod 755 dist/pesque/pesque
           sed "s/@VERSION@/$version/g" deploy/compose/compose.yaml > dist/pesque/compose.yaml
           cp pesque.conf.example dist/pesque/pesque.conf.example
+          cp deploy/compose/Caddyfile.example dist/pesque/Caddyfile.example
           tar -czf "pesque-compose-$version.tar.gz" -C dist pesque
 
       - uses: actions/upload-artifact@v4

@@ -1,0 +1,26 @@
+# Opt-in Caddy reverse proxy for Docker Compose:
+#   docker compose --profile caddy up --detach --wait
+#
+# Set trusted_proxies in pesque.conf so rate limits see real client IPs
+# through Docker's bridge network:
+#   trusted_proxies = 127.0.0.1, ::1, 172.16.0.0/12
+#
+# Point DNS for your hostname (and *.hostname or handle_domain in multi mode)
+# at this host before starting Caddy.
+
+{
+	# Optional ACME account email for certificate expiry notices:
+	# email you@example.com
+
+	on_demand_tls {
+		ask http://pesque:4000/xrpc/_tls-check
+	}
+}
+
+https:// {
+	encode zstd gzip
+	tls {
+		on_demand
+	}
+	reverse_proxy pesque:4000
+}
