@@ -160,7 +160,15 @@ defmodule PesqueWeb.ImportAccountTest do
 
   defp service_auth_token(iss, aud, lxm, priv) do
     now = System.system_time(:second)
-    claims = %{"iss" => iss, "aud" => aud, "iat" => now, "exp" => now + 60, "lxm" => lxm}
+
+    claims = %{
+      "iss" => iss,
+      "aud" => aud,
+      "iat" => now,
+      "exp" => now + 60,
+      "lxm" => lxm,
+      "jti" => Base.url_encode64(:crypto.strong_rand_bytes(16), padding: false)
+    }
 
     input =
       encode(JSON.encode!(%{"typ" => "JWT", "alg" => "ES256K"})) <>

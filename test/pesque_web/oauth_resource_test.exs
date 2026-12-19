@@ -84,6 +84,40 @@ defmodule PesqueWeb.OAuthResourceTest do
       refute Map.has_key?(conn.assigns, :current_user)
     end
 
+    test "an ES256 access token presented as Bearer is refused even with a valid proof", ctx do
+      proof = Client.proof(ctx.key, "GET", @session_path, nonce: ctx.nonce, ath: ctx.access_token)
+
+      conn =
+        build_conn()
+        |> put_req_header("x-forwarded-for", address())
+        |> put_req_header("authorization", "Bearer " <> ctx.access_token)
+        |> put_req_header("dpop", proof)
+        |> dispatch(Endpoint, :get, @session_path)
+
+      assert conn.status == 401
+      assert Client.json(conn)["error"] == "AuthenticationRequired"
+      assert challenge(conn) =~ ~s(error="invalid_dpop_proof")
+    end
+
+    test "a legacy session token presented with the DPoP scheme is refused", ctx do
+      proof =
+        Client.proof(ctx.key, "GET", @session_path,
+          nonce: ctx.nonce,
+          ath: ctx.session_token
+        )
+
+      conn =
+        build_conn()
+        |> put_req_header("x-forwarded-for", address())
+        |> put_req_header("authorization", "DPoP " <> ctx.session_token)
+        |> put_req_header("dpop", proof)
+        |> dispatch(Endpoint, :get, @session_path)
+
+      assert conn.status == 401
+      assert Client.json(conn)["error"] == "AuthenticationRequired"
+      refute Map.has_key?(conn.assigns, :current_user)
+    end
+
     test "a proof for another URL is refused", ctx do
       conn = authorized(ctx, :get, @session_path, %{}, path: @create_path)
 

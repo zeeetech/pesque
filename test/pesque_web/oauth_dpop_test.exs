@@ -145,6 +145,35 @@ defmodule PesqueWeb.OAuth.DPoPTest do
                DPoP.check(proof, "POST", Pesque.base_url() <> "/oauth/par", nil)
     end
 
+    test "a jti replay is scoped to the key that signed the proof", ctx do
+      jti = "dpop-key-scoped-#{System.unique_integer([:positive])}"
+      other = Client.dpop_key()
+
+      first =
+        Client.proof(ctx.key, "POST", "/oauth/par",
+          nonce: ctx.nonce,
+          overrides: %{"jti" => jti}
+        )
+
+      second =
+        Client.proof(other, "POST", "/oauth/par",
+          nonce: ctx.nonce,
+          overrides: %{"jti" => jti}
+        )
+
+      assert post_par(ctx.key, params(), ctx.nonce, proof: first).status == 200
+      assert post_par(other, params(), ctx.nonce, proof: second).status == 200
+
+      replay =
+        Client.proof(ctx.key, "POST", "/oauth/par",
+          nonce: ctx.nonce,
+          overrides: %{"jti" => jti}
+        )
+
+      assert Client.error(post_par(ctx.key, params(), ctx.nonce, proof: replay)) ==
+               "invalid_dpop_proof"
+    end
+
     test "a proof with no iat is refused", ctx do
       proof =
         Client.proof(ctx.key, "POST", "/oauth/par",

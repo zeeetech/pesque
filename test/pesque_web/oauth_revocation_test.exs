@@ -12,6 +12,8 @@ defmodule PesqueWeb.OAuth.RevocationTest do
   use PesqueWeb.ConnCase, async: false
 
   alias Pesque.OAuth
+  alias Pesque.OAuth.Jwt
+  alias Pesque.OAuth.Keys
   alias Pesque.OAuth.Token
   alias Pesque.Repo
   alias PesqueWeb.OAuthCase, as: Client
@@ -57,6 +59,18 @@ defmodule PesqueWeb.OAuth.RevocationTest do
     assert {:ok, _claims} = OAuth.verify_access_token(second_tokens["access_token"])
   end
 
+  test "another DPoP key's revocation request is a 200 that revokes nothing", ctx do
+    granted = Client.approve(ctx.user, ctx.key)
+    tokens = code_exchange(ctx, granted)
+    stranger = Client.dpop_key()
+
+    assert Client.revoke(stranger, tokens["access_token"], granted.nonce).status == 200
+    assert {:ok, _claims} = OAuth.verify_access_token(tokens["access_token"])
+
+    assert Client.revoke(stranger, tokens["refresh_token"], granted.nonce).status == 200
+    assert {:ok, _claims} = OAuth.verify_access_token(tokens["access_token"])
+  end
+
   test "a token response is never cacheable", ctx do
     granted = Client.approve(ctx.user, ctx.key)
     conn = exchange_conn(ctx, granted)
@@ -94,6 +108,32 @@ defmodule PesqueWeb.OAuth.RevocationTest do
     assert claims["jti"] == access.jti
   end
 
+  test "an access token is bound to its header and claims", ctx do
+    granted = Client.approve(ctx.user, ctx.key)
+    tokens = code_exchange(ctx, granted)
+
+    {:ok, header, claims, _input, _signature} = Jwt.decode(tokens["access_token"])
+
+    %{priv: priv} = Keys.keypair()
+    kid = Map.get(Keys.keypair(), :kid, Keys.kid())
+    header = Map.put(header, "kid", kid)
+
+    for {name, forged_header, forged_claims} <- [
+          {"typ", Map.put(header, "typ", "dpop+jwt"), claims},
+          {"iss", header, Map.put(claims, "iss", "https://evil.example")},
+          {"sub", header, Map.put(claims, "sub", "did:plc:wrongaccount")},
+          {"aud", header, Map.put(claims, "aud", "did:plc:wrongaccount")},
+          {"client_id", header, Map.put(claims, "client_id", "https://evil.example/client.json")}
+        ] do
+      forged = sign(priv, forged_header, forged_claims)
+
+      assert OAuth.verify_access_token(forged) == {:error, :invalid_token},
+             "expected a forged #{name} claim to be refused"
+    end
+
+    assert {:ok, _claims} = OAuth.verify_access_token(tokens["access_token"])
+  end
+
   test "no code or request_uri reaches the database in the clear", ctx do
     pushed = Client.par(ctx.key)
     granted = Client.approve(ctx.user, ctx.key)
@@ -124,4 +164,9 @@ defmodule PesqueWeb.OAuth.RevocationTest do
   end
 
   defp tokens_with(granted, key), do: granted |> exchange_conn_for(key) |> Client.json()
+
+  defp sign(priv, header, claims) do
+    input = Jwt.encode(JSON.encode!(header)) <> "." <> Jwt.encode(JSON.encode!(claims))
+    input <> "." <> Jwt.encode(Jwt.sign_raw(input, priv))
+  end
 end

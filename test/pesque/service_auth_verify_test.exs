@@ -123,6 +123,56 @@ defmodule Pesque.ServiceAuthVerifyTest do
     assert ServiceAuth.verify(token(priv, claims()), @audience, @lxm) == {:ok, @did}
   end
 
+  test "a token without a jti fails before any resolution", %{priv: priv} do
+    without = Map.delete(claims(), "jti")
+
+    assert ServiceAuth.verify(token(priv, without), @audience, @lxm) == {:error, :missing_jti}
+    refute_received {:resolved, _}
+  end
+
+  test "a token with an empty or oversized jti fails before any resolution", %{priv: priv} do
+    for bad_jti <- ["", String.duplicate("a", 257)] do
+      assert ServiceAuth.verify(
+               token(priv, claims(%{"jti" => bad_jti})),
+               @audience,
+               @lxm
+             ) == {:error, :invalid_jti}
+    end
+
+    refute_received {:resolved, _}
+  end
+
+  test "a token whose expiration is beyond the maximum lifetime fails before any resolution",
+       %{priv: priv} do
+    too_long = claims(%{"exp" => System.system_time(:second) + 7_200})
+
+    assert ServiceAuth.verify(token(priv, too_long), @audience, @lxm) ==
+             {:error, :bad_expiration}
+
+    refute_received {:resolved, _}
+  end
+
+  test "replaying the exact same service auth token is refused", %{priv: priv} do
+    replay = token(priv, claims())
+
+    assert ServiceAuth.verify(replay, @audience, @lxm) == {:ok, @did}
+    assert ServiceAuth.verify(replay, @audience, @lxm) == {:error, :replayed_jti}
+  end
+
+  test "an invalid signature does not poison the replay cache", %{priv: priv} do
+    jti = Base.url_encode64(:crypto.strong_rand_bytes(16), padding: false)
+    {_other_pub, other_priv} = Secp256k1.generate_keypair()
+
+    assert ServiceAuth.verify(
+             token(other_priv, claims(%{"jti" => jti})),
+             @audience,
+             @lxm
+           ) == {:error, :invalid_signature}
+
+    assert ServiceAuth.verify(token(priv, claims(%{"jti" => jti})), @audience, @lxm) ==
+             {:ok, @did}
+  end
+
   defp token(priv, claims, header \\ %{"typ" => "JWT", "alg" => "ES256K"}) do
     input = encode(JSON.encode!(header)) <> "." <> encode(JSON.encode!(claims))
     input <> "." <> encode(Secp256k1.sign(priv, input))
@@ -135,6 +185,7 @@ defmodule Pesque.ServiceAuthVerifyTest do
       "iss" => @did,
       "aud" => @audience,
       "lxm" => @lxm,
+      "jti" => Base.url_encode64(:crypto.strong_rand_bytes(16), padding: false),
       "iat" => System.system_time(:second),
       "exp" => System.system_time(:second) + 60
     })

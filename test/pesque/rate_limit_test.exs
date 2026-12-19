@@ -107,6 +107,44 @@ defmodule Pesque.RateLimitTest do
     assert Plug.client_address(conn) == "192.0.2.7"
   end
 
+  test "an untrusted peer cannot spoof the client address with x-forwarded-for" do
+    conn =
+      conn(:get, "/")
+      |> Map.put(:remote_ip, {198, 51, 100, 10})
+      |> put_req_header("x-forwarded-for", "203.0.113.5")
+
+    assert Plug.client_address(conn) == "198.51.100.10"
+  end
+
+  test "the default trusted loopback peers honor x-forwarded-for" do
+    for remote_ip <- [{127, 0, 0, 1}, {0, 0, 0, 0, 0, 0, 0, 1}] do
+      conn =
+        conn(:get, "/")
+        |> Map.put(:remote_ip, remote_ip)
+        |> put_req_header("x-forwarded-for", "203.0.113.5")
+
+      assert Plug.client_address(conn) == "203.0.113.5"
+    end
+  end
+
+  test "a configured trusted proxy honors x-forwarded-for and other peers do not" do
+    put_trusted_proxies([{{10, 0, 0, 0}, 8}])
+
+    trusted =
+      conn(:get, "/")
+      |> Map.put(:remote_ip, {10, 1, 2, 3})
+      |> put_req_header("x-forwarded-for", "203.0.113.5")
+
+    assert Plug.client_address(trusted) == "203.0.113.5"
+
+    untrusted =
+      conn(:get, "/")
+      |> Map.put(:remote_ip, {192, 0, 2, 5})
+      |> put_req_header("x-forwarded-for", "203.0.113.5")
+
+    assert Plug.client_address(untrusted) == "192.0.2.5"
+  end
+
   # The spec counts both, and they are counted in one pass: a limit met by the
   # account refuses even when the address has budget left.
   test "an account and an address are two keys, not one" do
@@ -399,6 +437,18 @@ defmodule Pesque.RateLimitTest do
   end
 
   defp unique, do: {__MODULE__, System.unique_integer([:positive])}
+
+  defp put_trusted_proxies(value) do
+    previous = Application.get_env(:pesque, :trusted_proxies)
+
+    on_exit(fn ->
+      if previous == nil,
+        do: Application.delete_env(:pesque, :trusted_proxies),
+        else: Application.put_env(:pesque, :trusted_proxies, previous)
+    end)
+
+    Application.put_env(:pesque, :trusted_proxies, value)
+  end
 
   defp digest_for_test(value) do
     value

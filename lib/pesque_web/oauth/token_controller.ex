@@ -51,8 +51,13 @@ defmodule PesqueWeb.OAuth.TokenController do
 
   def revoke(conn, params) do
     with {:ok, checked} <- Proof.check(conn),
-         :ok <- authenticate_revocation(params) do
-      _ = OAuth.revoke(params["token"])
+         {:ok, client_auth} <- authenticate_revocation(params) do
+      _ =
+        OAuth.revoke(params["token"], %{
+          dpop_jkt: checked.assigns.dpop_jkt,
+          client_auth: client_auth
+        })
+
       checked |> Errors.no_store() |> Proof.with_nonce() |> send_resp(200, "")
     else
       {:error, reason, failed} -> Errors.render(failed, reason)
@@ -62,12 +67,9 @@ defmodule PesqueWeb.OAuth.TokenController do
 
   defp authenticate_revocation(params) do
     if Map.has_key?(params, "client_id") do
-      case ClientAuth.authenticate(params) do
-        {:ok, _client_auth} -> :ok
-        {:error, reason} -> {:error, reason}
-      end
+      ClientAuth.authenticate(params)
     else
-      :ok
+      {:ok, nil}
     end
   end
 

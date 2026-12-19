@@ -18,10 +18,12 @@ defmodule Pesque.ServiceAuth do
   alias Pesque.DidResolver
   alias Pesque.Keys
   alias Pesque.OAuth.Jwt
+  alias Pesque.OAuth.JtiCache
   alias Pesque.Secp256k1
 
   @default_ttl_seconds 60
   @max_ttl_seconds 3_600
+  @max_jti_bytes 256
 
   # A small allowance for clock drift between the two servers. `exp` is not
   # widened by it: an expired token is expired.
@@ -157,7 +159,8 @@ defmodule Pesque.ServiceAuth do
          {:ok, did} <- check_iss(claims),
          {:ok, document} <- DidResolver.resolve(did),
          {:ok, key} <- atproto_key(document),
-         :ok <- check_signature(input, signature, key) do
+         :ok <- check_signature(input, signature, key),
+         :ok <- check_replay(did, claims["jti"], claims["exp"]) do
       {:ok, did}
     end
   end
@@ -182,6 +185,7 @@ defmodule Pesque.ServiceAuth do
   defp check_claims(claims, audience, lxm) do
     with :ok <- check_audience(claims, audience),
          :ok <- check_method(claims, lxm),
+         :ok <- check_jti(claims),
          :ok <- check_expiry(claims),
          :ok <- check_issued_at(claims),
          :ok <- check_not_before(claims) do
@@ -195,8 +199,21 @@ defmodule Pesque.ServiceAuth do
   defp check_method(%{"lxm" => lxm}, lxm), do: :ok
   defp check_method(_claims, _lxm), do: {:error, :lxm_mismatch}
 
+  defp check_jti(%{"jti" => jti})
+       when is_binary(jti) and jti != "" and byte_size(jti) <= @max_jti_bytes,
+       do: :ok
+
+  defp check_jti(%{"jti" => _jti}), do: {:error, :invalid_jti}
+  defp check_jti(_claims), do: {:error, :missing_jti}
+
   defp check_expiry(%{"exp" => exp}) when is_integer(exp) do
-    if exp > System.system_time(:second), do: :ok, else: {:error, :expired}
+    now = System.system_time(:second)
+
+    cond do
+      exp <= now -> {:error, :expired}
+      exp - now > @max_ttl_seconds + @clock_skew_seconds -> {:error, :bad_expiration}
+      true -> :ok
+    end
   end
 
   defp check_expiry(_claims), do: {:error, :missing_exp}
@@ -218,6 +235,11 @@ defmodule Pesque.ServiceAuth do
 
   defp check_not_before(%{"nbf" => _nbf}), do: {:error, :not_yet_valid}
   defp check_not_before(_claims), do: :ok
+
+  defp check_replay(did, jti, exp) do
+    ttl = max(exp - System.system_time(:second), 1)
+    JtiCache.check_and_put({:service_auth, did}, jti, ttl)
+  end
 
   defp check_iss(%{"iss" => did}) when is_binary(did), do: {:ok, did}
   defp check_iss(_claims), do: {:error, :missing_iss}

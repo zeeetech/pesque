@@ -118,8 +118,8 @@ defmodule PesqueWeb.Plugs.Auth do
   # has one shape to handle and the failed conn is the one carrying whatever
   # the proof check put on it, such as the nonce a client has to retry with.
   defp authenticate(conn, require) do
-    with {:ok, token} <- bearer(conn),
-         {:ok, kind, claims} <- verify(token),
+    with {:ok, scheme, token} <- bearer(conn),
+         {:ok, kind, claims} <- verify(scheme, token),
          {:ok, conn} <- prove(conn, kind, token, claims),
          {:ok, grants} <- authorize(kind, claims, require, conn),
          {:ok, user} <- account(claims) do
@@ -134,8 +134,8 @@ defmodule PesqueWeb.Plugs.Auth do
   # either scheme, so it is refused here rather than parsed twice.
   defp bearer(conn) do
     case get_req_header(conn, "authorization") do
-      ["Bearer " <> token] when token != "" -> {:ok, token}
-      ["DPoP " <> token] when token != "" -> {:ok, token}
+      ["Bearer " <> token] when token != "" -> {:ok, :bearer, token}
+      ["DPoP " <> token] when token != "" -> {:ok, :dpop, token}
       [_ | _] -> {:error, :malformed_authorization}
       [] -> {:error, :no_bearer_token}
     end
@@ -146,10 +146,11 @@ defmodule PesqueWeb.Plugs.Auth do
   # here rather than translated in two places downstream. A signature that did
   # not verify, an expired token, a revoked one and a tampered header are all
   # the same answer to the client and one reason here.
-  defp verify(token) do
-    case Jwt.alg(token) do
-      {:ok, "ES256"} -> oauth(token)
-      {:ok, "HS256"} -> session(token)
+  defp verify(scheme, token) do
+    case {scheme, Jwt.alg(token)} do
+      {:dpop, {:ok, "ES256"}} -> oauth(token)
+      {:bearer, {:ok, "HS256"}} -> session(token)
+      {:bearer, {:ok, "ES256"}} -> {:error, :missing_dpop_proof}
       _other -> {:error, :rejected_token}
     end
   end

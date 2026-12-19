@@ -33,6 +33,7 @@ defmodule PesqueWeb.Plugs.RateLimit do
   the header forgeable, is a server whose per-address limit is worth nothing.
   """
 
+  import Bitwise
   import Plug.Conn
 
   alias Pesque.RateLimit
@@ -41,6 +42,10 @@ defmodule PesqueWeb.Plugs.RateLimit do
   # An address is an IP or an IP with a port, so the longest one that can exist
   # is well under this. Anything longer is not an address.
   @max_address_length 64
+
+  # Loopback only: a request from anywhere else is a request the socket
+  # observed, not one a proxy is reporting on its behalf.
+  @default_trusted_proxies [{127, 0, 0, 1}, {0, 0, 0, 0, 0, 0, 0, 1}]
 
   # An email address is the longest handle-shaped thing a caller can send, and
   # 320 is the RFC's own limit on one. Generous past what any real identifier
@@ -146,24 +151,65 @@ defmodule PesqueWeb.Plugs.RateLimit do
   # proxy observed; entries to its left can be client-supplied.
   @doc false
   def client_address(conn) do
-    case get_req_header(conn, "x-forwarded-for") do
-      [] ->
-        remote_address(conn)
+    if trusted_proxy?(conn.remote_ip) do
+      case get_req_header(conn, "x-forwarded-for") do
+        [] ->
+          remote_address(conn)
 
-      forwarded ->
-        forwarded
-        |> Enum.flat_map(&String.split(&1, ","))
-        |> Enum.map(&String.trim/1)
-        |> Enum.reject(&(&1 == ""))
-        |> List.last()
-        |> case do
-          nil -> remote_address(conn)
-          address -> String.slice(address, 0, @max_address_length)
-        end
+        forwarded ->
+          forwarded
+          |> Enum.flat_map(&String.split(&1, ","))
+          |> Enum.map(&String.trim/1)
+          |> Enum.reject(&(&1 == ""))
+          |> List.last()
+          |> case do
+            nil -> remote_address(conn)
+            address -> String.slice(address, 0, @max_address_length)
+          end
+      end
+    else
+      remote_address(conn)
     end
   end
 
   defp remote_address(conn), do: conn.remote_ip |> :inet.ntoa() |> to_string()
+
+  defp trusted_proxy?(remote_ip) do
+    :pesque
+    |> Application.get_env(:trusted_proxies, @default_trusted_proxies)
+    |> Enum.any?(&trusted_entry?(&1, remote_ip))
+  end
+
+  defp trusted_entry?({network, prefix_len}, remote_ip) when is_integer(prefix_len),
+    do: cidr_match?(network, prefix_len, remote_ip)
+
+  defp trusted_entry?(proxy, remote_ip), do: proxy == remote_ip
+
+  defp cidr_match?({_, _, _, _} = network, prefix_len, {_, _, _, _} = remote_ip)
+       when prefix_len in 0..32 do
+    prefix_match?(ip_to_int(network), ip_to_int(remote_ip), 32 - prefix_len)
+  end
+
+  defp cidr_match?(
+         {_, _, _, _, _, _, _, _} = network,
+         prefix_len,
+         {_, _, _, _, _, _, _, _} = remote_ip
+       )
+       when prefix_len in 0..128 do
+    prefix_match?(ip_to_int(network), ip_to_int(remote_ip), 128 - prefix_len)
+  end
+
+  defp cidr_match?(_network, _prefix_len, _remote_ip), do: false
+
+  defp prefix_match?(network, remote_ip, shift),
+    do: network >>> shift == remote_ip >>> shift
+
+  defp ip_to_int({a, b, c, d}), do: (a <<< 24) + (b <<< 16) + (c <<< 8) + d
+
+  defp ip_to_int({a, b, c, d, e, f, g, h}) do
+    (a <<< 112) + (b <<< 96) + (c <<< 80) + (d <<< 64) +
+      (e <<< 48) + (f <<< 32) + (g <<< 16) + h
+  end
 
   # Hashed, not sliced, and that is the whole point of the account key. A
   # sliced key would make alice@example.com and alice@example.comXXXX... one

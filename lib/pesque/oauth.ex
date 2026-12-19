@@ -333,17 +333,46 @@ defmodule Pesque.OAuth do
   answers `{:ok, nil}` rather than an error, because RFC 7009 says a server
   must not tell a caller whether the token it presented existed.
   """
-  def revoke(token) when is_binary(token) do
+  def revoke(token, caller) when is_binary(token) do
     case Repo.get_by(Token, token_hash: Token.hash(token)) do
       nil ->
         {:ok, nil}
 
       %Token{kind: kind} = row ->
-        revoke_where(if(kind == Token.refresh(), do: row.session_id, else: row.id))
+        if authorized_to_revoke?(row, caller) do
+          revoke_where(if(kind == Token.refresh(), do: row.session_id, else: row.id))
+        else
+          {:ok, 0}
+        end
     end
   end
 
-  def revoke(_token), do: {:ok, nil}
+  def revoke(_token, _caller), do: {:ok, nil}
+
+  defp authorized_to_revoke?(row, %{dpop_jkt: dpop_jkt, client_auth: nil}) do
+    secure_equal?(dpop_jkt, row.dpop_jkt)
+  end
+
+  defp authorized_to_revoke?(
+         row,
+         %{
+           dpop_jkt: dpop_jkt,
+           client_auth: %{client_id: client_id, client_auth_jkt: auth_jkt}
+         }
+       ) do
+    row.client_id == client_id and
+      (secure_equal?(dpop_jkt, row.dpop_jkt) or
+         (is_binary(row.client_auth_jkt) and secure_equal?(auth_jkt, row.client_auth_jkt)))
+  end
+
+  defp authorized_to_revoke?(_row, _caller), do: false
+
+  defp secure_equal?(a, b)
+       when is_binary(a) and is_binary(b) and byte_size(a) == byte_size(b) do
+    :crypto.hash_equals(a, b)
+  end
+
+  defp secure_equal?(_a, _b), do: false
 
   defp revoke_where(session_id) when is_binary(session_id) do
     {count, _} =
@@ -388,10 +417,16 @@ defmodule Pesque.OAuth do
   def verify_access_token(token) do
     with {:ok, header, claims, input, signature} <- Jwt.decode(token),
          "ES256" <- header["alg"],
+         "JWT" <- header["typ"],
          %{pub: pub} <- Keys.keypair(),
          true <- Jwt.verify_es256(input, signature, pub),
+         true <- claims["iss"] == Pesque.base_url(),
          true <- is_integer(claims["exp"]) and claims["exp"] > System.system_time(:second),
-         {:ok, row} <- live_token(claims["jti"]) do
+         {:ok, row} <- live_token(claims["jti"]),
+         true <-
+           claims["sub"] == row.did and claims["aud"] == row.did and
+             claims["client_id"] == row.client_id and
+             get_in(claims, ["cnf", "jkt"]) == row.dpop_jkt do
       {:ok,
        claims
        |> Map.put("scope", row.scope)

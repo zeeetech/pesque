@@ -37,7 +37,7 @@ defmodule Pesque.OAuth.DPoP do
 
   def check(proof, method, url, access_token) when is_binary(proof) do
     with {:ok, header, claims, input, signature} <- Jwt.decode(proof),
-         :ok <- check_header(header),
+         {:ok, jkt} <- check_header(header),
          :ok <- check_signature(input, signature, header["jwk"]),
          :ok <- check_method(claims, method),
          :ok <- check_url(claims, url),
@@ -45,8 +45,8 @@ defmodule Pesque.OAuth.DPoP do
          :ok <- check_age(claims),
          :ok <- check_ath(claims, access_token),
          :ok <- Nonce.check(claims["nonce"]),
-         :ok <- check_replay(claims["jti"]) do
-      {:ok, %{jkt: Jwt.thumbprint(header["jwk"]), jti: claims["jti"]}}
+         :ok <- check_replay(jkt, claims["jti"]) do
+      {:ok, %{jkt: jkt, jti: claims["jti"]}}
     end
   end
 
@@ -69,7 +69,7 @@ defmodule Pesque.OAuth.DPoP do
        when is_map(jwk) do
     case Jwt.thumbprint(jwk) do
       {:error, reason} -> {:error, reason}
-      _jkt -> :ok
+      jkt -> {:ok, jkt}
     end
   end
 
@@ -113,11 +113,10 @@ defmodule Pesque.OAuth.DPoP do
   defp check_jti(%{"jti" => jti}) when is_binary(jti) and byte_size(jti) > 0, do: :ok
   defp check_jti(_claims), do: {:error, :missing_jti}
 
-  defp check_replay(jti) do
-    case JtiCache.check_and_put(:dpop, jti, 300) do
+  defp check_replay(jkt, jti) do
+    case JtiCache.check_and_put({:dpop, jkt}, jti, @max_age_seconds) do
       :ok -> :ok
-      {:error, :replayed_jti} -> {:error, :invalid_dpop_proof}
-      {:error, reason} -> {:error, reason}
+      {:error, _reason} -> {:error, :invalid_dpop_proof}
     end
   end
 
