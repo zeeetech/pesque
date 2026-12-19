@@ -110,21 +110,16 @@ defmodule PesqueWeb.Router do
 
   scope "/xrpc", PesqueWeb.Xrpc do
     get "/com.atproto.server.getSession", SessionController, :get_session
-    get "/com.atproto.server.getAccountInviteCodes", SessionController, :get_account_invite_codes
+  end
 
-    # Confirming an email is about the caller's own account, so a valid session
-    # is the whole requirement: the code requestEmailConfirmation logs is bound
-    # to the account's address, and confirmEmail only spends it.
-    post "/com.atproto.server.requestEmailConfirmation",
-         SessionController,
-         :request_email_confirmation
+  # Invite codes are read from the account's own rows, so they take the read
+  # budget rather than the write budget the rest of the account surface uses.
+  scope "/xrpc", PesqueWeb.Xrpc do
+    pipe_through :read_limits
 
-    post "/com.atproto.server.confirmEmail", SessionController, :confirm_email
-
-    # A confirmed address takes a code to move; an unconfirmed one does not.
-    # Both endpoints stay behind a valid session, like the confirmation pair.
-    post "/com.atproto.server.requestEmailUpdate", SessionController, :request_email_update
-    post "/com.atproto.server.updateEmail", SessionController, :update_email
+    get "/com.atproto.server.getAccountInviteCodes",
+        SessionController,
+        :get_account_invite_codes
   end
 
   scope "/xrpc", PesqueWeb.Xrpc do
@@ -151,11 +146,11 @@ defmodule PesqueWeb.Router do
     get "/com.atproto.repo.listMissingBlobs", RepoController, :list_missing_blobs
   end
 
-  # Account management is a write path like any other, and deleteAccount is the
-  # expensive one: it verifies a password with argon2. The permit in Accounts
-  # caps the memory, not the rate, so without a limit of its own this scope is
-  # the cheapest 64 MiB a token holder can spend. The window matches
-  # :write_limits so the two write scopes read as one policy.
+  # Account management and email changes are write paths like any other, and
+  # deleteAccount is the expensive one: it verifies a password with argon2. The
+  # permit in Accounts caps the memory, not the rate, so without a limit of its
+  # own this scope is the cheapest 64 MiB a token holder can spend. The window
+  # matches :write_limits so the two write scopes read as one policy.
   scope "/xrpc", PesqueWeb.Xrpc do
     pipe_through :write_limits
 
@@ -163,6 +158,16 @@ defmodule PesqueWeb.Router do
     post "/com.atproto.server.deleteAccount", SessionController, :delete_account
     post "/com.atproto.server.deactivateAccount", SessionController, :deactivate_account
     post "/com.atproto.server.activateAccount", SessionController, :activate_account
+
+    # An email change writes the account row, and both request endpoints mint a
+    # code, so the email pair shares this scope's budget.
+    post "/com.atproto.server.requestEmailConfirmation",
+         SessionController,
+         :request_email_confirmation
+
+    post "/com.atproto.server.confirmEmail", SessionController, :confirm_email
+    post "/com.atproto.server.requestEmailUpdate", SessionController, :request_email_update
+    post "/com.atproto.server.updateEmail", SessionController, :update_email
   end
 
   # The handle is the one identity attribute a granular client can ask for;

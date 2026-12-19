@@ -11,12 +11,16 @@ defmodule Pesque.Accounts.Users do
   alias Pesque.Accounts.User
   alias Pesque.Base32
   alias Pesque.Did
+  alias Pesque.EventFrames
   alias Pesque.Events
   alias Pesque.HandleResolver
   alias Pesque.Identity
   alias Pesque.Keys
   alias Pesque.OAuth
+  alias Pesque.OAuth.Request, as: OAuthRequest
+  alias Pesque.OAuth.Token, as: OAuthToken
   alias Pesque.Password
+  alias Pesque.Preferences.Preference
   alias Pesque.Repo
   alias Pesque.RepoServer
   alias Pesque.RepoSupervisor
@@ -477,7 +481,14 @@ defmodule Pesque.Accounts.Users do
   defp issue_password_reset(%User{did: did}) do
     case Tokens.issue(:reset_password, did, @email_token_ttl_seconds) do
       {:ok, %{token: token} = issued} ->
-        Logger.info("password reset token issued", did: did, token: token)
+        metadata =
+          if Application.get_env(:pesque, :log_tokens, false) do
+            [did: did, token: token]
+          else
+            [did: did]
+          end
+
+        Logger.info("password reset token issued", metadata)
         {:ok, issued}
 
       {:error, _reason} ->
@@ -492,7 +503,14 @@ defmodule Pesque.Accounts.Users do
   defp issue_email_token(%User{did: did, email: email}) do
     case Tokens.issue(:email, did, @email_token_ttl_seconds, email) do
       {:ok, %{token: token} = issued} ->
-        Logger.info("email token issued", did: did, token: token)
+        metadata =
+          if Application.get_env(:pesque, :log_tokens, false) do
+            [did: did, token: token]
+          else
+            [did: did]
+          end
+
+        Logger.info("email token issued", metadata)
         {:ok, issued}
 
       {:error, _reason} ->
@@ -695,8 +713,6 @@ defmodule Pesque.Accounts.Users do
     with :ok <- check_did(user, did),
          :ok <- check_account_password(user, password),
          {:ok, row} <- Tokens.fetch(:account_delete, token, user.did) do
-      RepoServer.stop(user.did)
-      Events.emit_account(user.did, :deleted)
       purge(user, row)
     end
   end
@@ -716,21 +732,33 @@ defmodule Pesque.Accounts.Users do
 
   defp purge(user, token_row) do
     result =
-      Repo.transaction(fn ->
-        with :ok <- Tokens.spend(token_row) do
-          RepoStore.delete_repo_data!(user.did)
-          Repo.delete_all(from t in RefreshToken, where: t.did == ^user.did)
-          Repo.delete_all(from t in Token, where: t.did == ^user.did)
-          Repo.delete_all(from p in AppPassword, where: p.did == ^user.did)
-          Repo.delete!(user)
-          :ok
-        else
-          :invalid_token -> Repo.rollback(:invalid_token)
-        end
-      end)
+      Repo.transaction(
+        fn ->
+          with :ok <- Tokens.spend(token_row) do
+            RepoStore.delete_repo_data!(user.did)
+            Repo.delete_all(from t in RefreshToken, where: t.did == ^user.did)
+            Repo.delete_all(from t in Token, where: t.did == ^user.did)
+            Repo.delete_all(from p in AppPassword, where: p.did == ^user.did)
+            Repo.delete_all(from t in OAuthToken, where: t.did == ^user.did)
+            Repo.delete_all(from r in OAuthRequest, where: r.did == ^user.did)
+            Repo.delete_all(from p in Preference, where: p.did == ^user.did)
+            Repo.delete!(user)
+
+            seq = RepoStore.claim_event_seq()
+            frame = EventFrames.account(seq, user.did, :deleted)
+            RepoStore.insert_event!(user.did, seq, frame)
+            frame
+          else
+            :invalid_token -> Repo.rollback(:invalid_token)
+          end
+        end,
+        mode: :immediate
+      )
 
     case result do
-      {:ok, :ok} ->
+      {:ok, frame} ->
+        RepoServer.stop(user.did)
+        _ = Events.broadcast(frame)
         remove_files(user.did)
         Logger.info("account deleted", did: user.did)
         {:ok, user.did}

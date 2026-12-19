@@ -57,6 +57,7 @@ defmodule PesqueWeb.PlcSignatureTest do
     # :warning by configuration, so the level is raised here for the capture
     # and restored whatever the assertions inside answer.
     test "the code reaches the log, and the logged code signs" do
+      put_env(:log_tokens, true)
       user = create_account("alice")
       Logger.configure(level: :info)
 
@@ -76,6 +77,25 @@ defmodule PesqueWeb.PlcSignatureTest do
       conn = xrpc_post(@sign_path, %{"token" => code}, token(user))
 
       assert conn.status == 200
+    end
+
+    test "by default the plc token is not written to info logs" do
+      put_env(:log_tokens, false)
+      user = create_account("alice")
+      Logger.configure(level: :info)
+
+      output =
+        try do
+          capture_log([metadata: [:token]], fn ->
+            conn = xrpc_post(@request_path, %{}, token(user))
+            assert conn.status == 200
+          end)
+        after
+          Logger.configure(level: :warning)
+        end
+
+      refute output =~ "token="
+      refute Regex.match?(~r/[A-Z2-7]{5}-[A-Z2-7]{5}/, output)
     end
 
     test "it needs an access token" do

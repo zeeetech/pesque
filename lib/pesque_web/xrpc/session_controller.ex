@@ -9,11 +9,11 @@ defmodule PesqueWeb.Xrpc.SessionController do
 
   use Phoenix.Controller, formats: [:json]
 
+  plug PesqueWeb.Plugs.Auth, [require: :session] when action in [:get_session]
+
   plug PesqueWeb.Plugs.Auth,
-       [require: :session]
+       [require: {:account, :email, :manage}]
        when action in [
-              :get_session,
-              :get_account_invite_codes,
               :request_email_confirmation,
               :confirm_email,
               :request_email_update,
@@ -29,7 +29,8 @@ defmodule PesqueWeb.Xrpc.SessionController do
               :delete_account,
               :deactivate_account,
               :activate_account,
-              :create_invite_codes
+              :create_invite_codes,
+              :get_account_invite_codes
             ]
 
   plug PesqueWeb.Plugs.Auth, [require: :full_session] when action in [:create_app_password]
@@ -49,6 +50,10 @@ defmodule PesqueWeb.Xrpc.SessionController do
               :deactivate_account,
               :activate_account,
               :create_invite_codes,
+              :request_email_confirmation,
+              :confirm_email,
+              :request_email_update,
+              :update_email,
               :create_app_password,
               :revoke_app_password
             ]

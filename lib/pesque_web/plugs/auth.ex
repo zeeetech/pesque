@@ -315,6 +315,9 @@ defmodule PesqueWeb.Plugs.Auth do
   defp build_required(:import_repo, _conn),
     do: {:ok, [Permission.account_required(:repo, :manage)]}
 
+  defp build_required({:account, attr, action}, _conn),
+    do: {:ok, [Permission.account_required(attr, action)]}
+
   defp build_required(:service_auth, conn) do
     aud = conn.params["aud"]
     lxm = conn.params["lxm"]

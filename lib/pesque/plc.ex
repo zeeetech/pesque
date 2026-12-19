@@ -191,7 +191,14 @@ defmodule Pesque.Plc do
   def request_operation_signature(%User{did: "did:plc:" <> _} = user) do
     case Token.issue(:plc_operation, user.did, @plc_token_ttl_seconds) do
       {:ok, %{token: token} = issued} ->
-        Logger.info("plc operation token issued", did: user.did, token: token)
+        metadata =
+          if Application.get_env(:pesque, :log_tokens, false) do
+            [did: user.did, token: token]
+          else
+            [did: user.did]
+          end
+
+        Logger.info("plc operation token issued", metadata)
         {:ok, issued}
 
       {:error, _reason} ->
