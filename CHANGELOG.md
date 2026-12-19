@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.17.2](https://github.com/zeeetech/pesque/compare/pesque-v1.17.1...pesque-v1.17.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **accounts:** clean up orphaned state, refund invite, and preserve host key on account creation failure ([8c172fd](https://github.com/zeeetech/pesque/commit/8c172fd7b1875a231c61d48d49a4e0a9e25391e8))
+* **accounts:** enforce email/invite scopes, atomic account deletion purge, and opt-in token logging ([1592bba](https://github.com/zeeetech/pesque/commit/1592bbaa3aed40194f248729d6283c572e1cd1fc))
+* **auth:** decouple bare atproto scope and appPassPrivileged from full access ([4e0a867](https://github.com/zeeetech/pesque/commit/4e0a86787fed14eb340bd024b27f9cc8b4e34bb1))
+* **auth:** gate trusted proxies, bound JTI cache, and harden DPoP, service auth, and revocation ([d84ca67](https://github.com/zeeetech/pesque/commit/d84ca675c1be7705534d1d8a8025be149240954f))
+* **core:** keep MST pure with O(log N) key proofs, fix single-mode lookup, and handle unfetched proxy JSON ([36664f4](https://github.com/zeeetech/pesque/commit/36664f46906141e46166dd6ee6dc05a602fdc857))
+* **migrate:** verify DID old PDS, guard account reuse, and bound blob pagination ([b92adfa](https://github.com/zeeetech/pesque/commit/b92adfaa0179e6d421729c3e13c3249c99173d89))
+* **oauth:** harden redirect URI validation, CSP form-action, and IPv6/multicast SSRF checks ([d9cef5d](https://github.com/zeeetech/pesque/commit/d9cef5d873eed48040f2a3ade0ff36ce02a1aff4))
+* **repo:** verify CAR/MST integrity, cap CBOR depth, ban floats, and seed import rev ([2804508](https://github.com/zeeetech/pesque/commit/2804508c38f42f7e20d85413cd3e89d517e719a6))
+* **runtime:** use unique blob temp files and harden control socket framing and sync_seq ([18aa086](https://github.com/zeeetech/pesque/commit/18aa08604ea31949bdf4fa4c22715ac3751ed601))
+* **storage:** make block/blob sweeps atomic and validate backup tar entries before extract ([c6f9219](https://github.com/zeeetech/pesque/commit/c6f921969bfa71a779f1b8b28f5d4c89c7a0fe55))
+* **xrpc:** enforce deactivated repo checks, snapshot getRepo, report session status, and scope invites ([de95942](https://github.com/zeeetech/pesque/commit/de95942d351df47bfa8cd1298dde5a3da0b7000b))
+
 ## [1.17.1](https://github.com/zeeetech/pesque/compare/pesque-v1.17.0...pesque-v1.17.1) (2026-12-04)
 
 
