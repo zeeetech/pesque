@@ -7,6 +7,7 @@ defmodule PesqueWeb.Xrpc.SyncController do
   alias Pesque.Blob
   alias Pesque.Car
   alias Pesque.CID
+  alias Pesque.Repo
   alias Pesque.RepoStore
   alias PesqueWeb.Xrpc
   alias PesqueWeb.Xrpc.Params
@@ -18,35 +19,49 @@ defmodule PesqueWeb.Xrpc.SyncController do
   end
 
   def get_repo(conn, %{"did" => did}) do
-    case Accounts.repo_did(did) do
+    case served_repo(did) do
       {:ok, did} ->
-        case RepoStore.get_meta("commit:" <> did) do
-          nil ->
+        {:ok, result} =
+          Repo.transaction(
+            fn ->
+              case RepoStore.get_meta("commit:" <> did) do
+                nil ->
+                  {:error, :no_commit}
+
+                commit ->
+                  with {:ok, root} <- parse_cid(commit),
+                       {:ok, cids} <- repo_blocks(did, commit) do
+                    {:ok, stream_car(conn, root, cids, did)}
+                  end
+              end
+            end,
+            mode: :deferred
+          )
+
+        case result do
+          {:ok, conn} ->
+            conn
+
+          {:error, :no_commit} ->
             Xrpc.error(conn, 404, "RepoNotFound", "repo has no commits yet")
 
-          commit ->
-            with {:ok, root} <- parse_cid(commit),
-                 {:ok, cids} <- repo_blocks(did) do
-              stream_car(conn, root, cids, did)
-            else
-              :error ->
-                Xrpc.error(conn, 500, "InternalServerError", "stored repo could not be decoded")
+          :error ->
+            Xrpc.error(conn, 500, "InternalServerError", "stored repo could not be decoded")
 
-              {:error, :corrupt_block} ->
-                Xrpc.error(
-                  conn,
-                  500,
-                  "InternalServerError",
-                  "a stored block could not be decoded"
-                )
+          {:error, :corrupt_block} ->
+            Xrpc.error(
+              conn,
+              500,
+              "InternalServerError",
+              "a stored block could not be decoded"
+            )
 
-              {:error, :missing_block} ->
-                Xrpc.error(conn, 500, "InternalServerError", "stored repo is missing a block")
-            end
+          {:error, :missing_block} ->
+            Xrpc.error(conn, 500, "InternalServerError", "stored repo is missing a block")
         end
 
-      {:error, _reason} ->
-        Xrpc.error(conn, 400, "RepoNotFound", "unknown repo")
+      {:error, reason} ->
+        sync_error(conn, reason)
     end
   end
 
@@ -55,7 +70,7 @@ defmodule PesqueWeb.Xrpc.SyncController do
   end
 
   def get_latest_commit(conn, %{"did" => did}) do
-    case Accounts.repo_did(did) do
+    case served_repo(did) do
       {:ok, did} ->
         case {RepoStore.get_meta("commit:" <> did), RepoStore.get_meta("rev:" <> did)} do
           {cid, rev} when is_binary(cid) and is_binary(rev) ->
@@ -65,8 +80,8 @@ defmodule PesqueWeb.Xrpc.SyncController do
             Xrpc.error(conn, 404, "RepoNotFound", "repo has no commits")
         end
 
-      {:error, _reason} ->
-        Xrpc.error(conn, 400, "RepoNotFound", "unknown repo")
+      {:error, reason} ->
+        sync_error(conn, reason)
     end
   end
 
@@ -125,15 +140,15 @@ defmodule PesqueWeb.Xrpc.SyncController do
   # appends, so the policy here is the one that ships, not the global one
   # from SecurityHeaders.
   def get_blob(conn, %{"did" => did, "cid" => cid}) do
-    case Accounts.repo_did(did) do
+    case served_repo(did) do
       {:ok, did} ->
         case Blob.parse_cid(cid) do
           {:ok, blob_cid} -> send_blob(conn, did, blob_cid)
           {:error, _reason} -> Xrpc.error(conn, 400, "InvalidRequest", "cid is not a blob CID")
         end
 
-      {:error, _reason} ->
-        Xrpc.error(conn, 400, "RepoNotFound", "unknown repo")
+      {:error, reason} ->
+        sync_error(conn, reason)
     end
   end
 
@@ -354,7 +369,7 @@ defmodule PesqueWeb.Xrpc.SyncController do
     end)
   end
 
-  # repo_blocks/1 checked that every CID is still there, so a nil here is a
+  # repo_blocks/2 checked that every CID is still there, so a nil here is a
   # block swept between that check and this read. It cannot be answered as JSON
   # once the header is out, so the stream stops: a truncated CAR is refused
   # rather than completed with a block the repo cannot produce.
@@ -387,9 +402,9 @@ defmodule PesqueWeb.Xrpc.SyncController do
   # repo that has no commits, which is the failure getBlocks already refuses.
   # Checking it up front is what lets it still be a JSON answer: once the header
   # is out, nothing can be.
-  defp repo_blocks(did) do
+  defp repo_blocks(did, commit) do
     with {:ok, cids} <- parse_cids(RepoStore.block_cids(did)) do
-      if root_stored?(did, cids) do
+      if root_stored?(commit, cids) do
         {:ok, cids}
       else
         {:error, :missing_block}
@@ -402,8 +417,7 @@ defmodule PesqueWeb.Xrpc.SyncController do
   # meta row outlives the block it names. The rest of the blocks are the table
   # contents themselves, so listing the CIDs already is the list of what exists
   # and there is nothing to check them against.
-  defp root_stored?(did, cids) do
-    commit = RepoStore.get_meta("commit:" <> did)
+  defp root_stored?(commit, cids) do
     Enum.any?(cids, &(CID.to_string(&1) == commit))
   end
 

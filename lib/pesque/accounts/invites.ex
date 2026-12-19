@@ -17,10 +17,10 @@ defmodule Pesque.Accounts.Invites do
              is_integer(use_count) and use_count > 0 and use_count <= @max_use_count and
              is_list(for_accounts) do
     accounts = if for_accounts == [], do: [nil], else: for_accounts
-    restricted = if for_accounts == [], do: nil, else: for_accounts
 
     groups =
       for account <- accounts do
+        restricted = if account, do: [account], else: nil
         %{account: account, codes: insert_codes(code_count, use_count, restricted)}
       end
 

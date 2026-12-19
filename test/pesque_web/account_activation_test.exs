@@ -15,6 +15,9 @@ defmodule PesqueWeb.AccountActivationTest do
 
   @deactivate_path "/xrpc/com.atproto.server.deactivateAccount"
   @activate_path "/xrpc/com.atproto.server.activateAccount"
+  @create_session_path "/xrpc/com.atproto.server.createSession"
+  @refresh_session_path "/xrpc/com.atproto.server.refreshSession"
+  @get_session_path "/xrpc/com.atproto.server.getSession"
 
   setup do
     alice = create_repo_account("alice")
@@ -127,6 +130,57 @@ defmodule PesqueWeb.AccountActivationTest do
 
       assert record.status == 400
       assert JSON.decode!(record.resp_body)["error"] == "RepoDeactivated"
+    end
+
+    test "getRepo, getLatestCommit and getBlob answer RepoDeactivated", ctx do
+      write_post(ctx.alice, ctx.token)
+
+      upload = upload_blob(ctx.token, "hello blob", "text/plain")
+      assert upload.status == 200
+      blob_cid = JSON.decode!(upload.resp_body)["blob"]["ref"]["$link"]
+
+      assert xrpc_post(@deactivate_path, %{}, ctx.token).status == 200
+
+      repo = xrpc_get("/xrpc/com.atproto.sync.getRepo?did=#{enc(ctx.alice.did)}")
+      assert repo.status == 400
+      assert JSON.decode!(repo.resp_body)["error"] == "RepoDeactivated"
+
+      latest =
+        xrpc_get("/xrpc/com.atproto.sync.getLatestCommit?did=#{enc(ctx.alice.did)}")
+
+      assert latest.status == 400
+      assert JSON.decode!(latest.resp_body)["error"] == "RepoDeactivated"
+
+      blob =
+        xrpc_get("/xrpc/com.atproto.sync.getBlob?did=#{enc(ctx.alice.did)}&cid=#{enc(blob_cid)}")
+
+      assert blob.status == 400
+      assert JSON.decode!(blob.resp_body)["error"] == "RepoDeactivated"
+    end
+
+    test "session endpoints report account activity and status", ctx do
+      created = create_session(ctx.alice.handle)
+      assert %{"active" => true, "refreshJwt" => refresh_jwt} = created
+      refute Map.has_key?(created, "status")
+
+      session = current_session(ctx.token)
+      assert %{"active" => true} = session
+      refute Map.has_key?(session, "status")
+
+      refreshed = %{"refreshJwt" => refresh_jwt} = refresh_session(refresh_jwt)
+      assert %{"active" => true} = refreshed
+      refute Map.has_key?(refreshed, "status")
+
+      assert xrpc_post(@deactivate_path, %{}, ctx.token).status == 200
+
+      session = current_session(ctx.token)
+      assert %{"active" => false, "status" => "deactivated"} = session
+
+      created = create_session(ctx.alice.handle)
+      assert %{"active" => false, "status" => "deactivated"} = created
+
+      refreshed = refresh_session(refresh_jwt)
+      assert %{"active" => false, "status" => "deactivated"} = refreshed
     end
 
     test "an #account frame goes out with active false, and replays", ctx do
@@ -271,6 +325,37 @@ defmodule PesqueWeb.AccountActivationTest do
 
     assert conn.status == 200
     JSON.decode!(conn.resp_body)["cid"]
+  end
+
+  defp upload_blob(token, body, media_type) do
+    build_conn()
+    |> put_req_header("authorization", "Bearer " <> token)
+    |> put_req_header("content-type", media_type)
+    |> dispatch(Endpoint, :post, "/xrpc/com.atproto.repo.uploadBlob", body)
+  end
+
+  defp create_session(handle) do
+    conn =
+      xrpc_post(
+        @create_session_path,
+        %{"identifier" => handle, "password" => "hunter2hunter2"},
+        nil
+      )
+
+    assert conn.status == 200
+    JSON.decode!(conn.resp_body)
+  end
+
+  defp refresh_session(refresh_jwt) do
+    conn = xrpc_post(@refresh_session_path, %{}, refresh_jwt)
+    assert conn.status == 200
+    JSON.decode!(conn.resp_body)
+  end
+
+  defp current_session(token) do
+    conn = xrpc_get(@get_session_path, token)
+    assert conn.status == 200
+    JSON.decode!(conn.resp_body)
   end
 
   defp record_params(user, text \\ "hello") do

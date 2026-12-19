@@ -99,6 +99,29 @@ defmodule PesqueWeb.InviteCodeTest do
     assert Enum.all?(first["codes"], &(&1 not in second["codes"]))
   end
 
+  test "createInviteCodes restricts each forAccount group's codes to that account", ctx do
+    alice_did = ctx.alice.did
+    bob_did = "did:plc:" <> Base.encode16(:crypto.strong_rand_bytes(12), case: :lower)
+
+    body =
+      codes(
+        %{"codeCount" => 1, "useCount" => 1, "forAccounts" => [alice_did, bob_did]},
+        ctx.token
+      )
+
+    [alice_group, bob_group] = body["codes"]
+    [alice_code] = alice_group["codes"]
+    [bob_code] = bob_group["codes"]
+
+    assert Repo.get_by!(InviteCode, code: alice_code).for_accounts == [alice_did]
+    assert Repo.get_by!(InviteCode, code: bob_code).for_accounts == [bob_did]
+
+    assert Accounts.Invites.consume(alice_code, bob_did) == {:error, :invalid_invite_code}
+    assert Accounts.Invites.consume(bob_code, alice_did) == {:error, :invalid_invite_code}
+    assert Accounts.Invites.consume(alice_code, alice_did) == :ok
+    assert Accounts.Invites.consume(bob_code, bob_did) == :ok
+  end
+
   test "a code creates one account and cannot be spent twice", ctx do
     code = sole_code(%{"codeCount" => 1, "useCount" => 1}, ctx.token)
 

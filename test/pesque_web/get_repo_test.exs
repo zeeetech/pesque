@@ -37,6 +37,66 @@ defmodule PesqueWeb.GetRepoTest do
     assert byte_size(conn.resp_body) > 0
   end
 
+  test "reads the head and blocks in one transaction and fetches the head once", ctx do
+    write_post(ctx.alice, ctx.token, "hello", "1")
+
+    handler_id = "get-repo-queries-#{System.unique_integer([:positive])}"
+    test_pid = self()
+
+    :telemetry.attach(
+      handler_id,
+      [:pesque, :repo, :query],
+      fn _event, _measurements, metadata, _config ->
+        send(test_pid, {:repo_query, metadata.query, metadata.params})
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
+
+    assert get_repo(ctx.alice.did).status == 200
+
+    queries = collect_repo_queries()
+    head = "commit:" <> ctx.alice.did
+
+    meta_indexes =
+      queries
+      |> Enum.with_index()
+      |> Enum.filter(fn {{query, params}, _index} -> meta_lookup?(query, params, head) end)
+      |> Enum.map(fn {_query, index} -> index end)
+
+    assert [meta_index] = meta_indexes
+
+    begin_index = query_index(queries, fn {query, _params} -> transaction_begin?(query) end)
+
+    cid_index =
+      query_index(queries, fn {query, params} ->
+        block_cids_query?(query, params, ctx.alice.did)
+      end)
+
+    blocks_index =
+      query_index(queries, fn {query, params} ->
+        blocks_fetch_query?(query, params, ctx.alice.did)
+      end)
+
+    end_index =
+      Enum.find_index(Enum.drop(queries, blocks_index + 1), fn {query, _params} ->
+        transaction_end?(query)
+      end)
+
+    assert end_index
+    end_index = end_index + blocks_index + 1
+
+    begin_query = queries |> Enum.at(begin_index) |> elem(0)
+    end_query = queries |> Enum.at(end_index) |> elem(0)
+
+    assert begin_index < meta_index
+    assert meta_index < cid_index
+    assert cid_index < blocks_index
+    assert blocks_index < end_index
+    assert transaction_end_matches?(begin_query, end_query)
+  end
+
   # The point of the streaming: the same bytes the buffered implementation sent,
   # which is what keeps every consumer that already fetched from this server
   # working. Rebuilt here from the store with Car.encode/2, the way send_stored_car/3
@@ -163,6 +223,58 @@ defmodule PesqueWeb.GetRepoTest do
 
     :ok
   end
+
+  defp collect_repo_queries(acc \\ []) do
+    receive do
+      {:repo_query, query, params} -> collect_repo_queries([{query, params} | acc])
+    after
+      50 -> Enum.reverse(acc)
+    end
+  end
+
+  defp query_index(queries, predicate) do
+    case Enum.find_index(queries, predicate) do
+      nil -> flunk("expected query not found")
+      index -> index
+    end
+  end
+
+  defp meta_lookup?(query, params, key) do
+    is_binary(query) and query =~ ~r/FROM\s+"?meta"?/i and key in params_list(params)
+  end
+
+  defp block_cids_query?(query, params, did) do
+    is_binary(query) and String.contains?(query, "blocks") and
+      String.contains?(query, "cid") and params_list(params) == [did]
+  end
+
+  defp blocks_fetch_query?(query, params, did) do
+    params = params_list(params)
+
+    is_binary(query) and String.contains?(query, "blocks") and
+      String.contains?(query, "cid") and did in params and
+      Enum.any?(params, &(&1 != did))
+  end
+
+  defp transaction_begin?(query) do
+    is_binary(query) and String.match?(query, ~r/^\s*(SAVEPOINT|BEGIN)\b/i)
+  end
+
+  defp transaction_end?(query) do
+    is_binary(query) and
+      String.match?(query, ~r/^\s*(RELEASE(?:\s+SAVEPOINT)?|COMMIT)\b/i)
+  end
+
+  defp transaction_end_matches?(begin_query, end_query) do
+    if String.match?(begin_query, ~r/^\s*SAVEPOINT\b/i) do
+      String.match?(end_query, ~r/^\s*RELEASE(?:\s+SAVEPOINT)?\b/i)
+    else
+      String.match?(end_query, ~r/^\s*COMMIT\b/i)
+    end
+  end
+
+  defp params_list(params) when is_list(params), do: params
+  defp params_list(_params), do: []
 
   # The buffered path's own view of the repo: every block, keyed by parsed CID.
   # This is the map Car.encode/2 is specified over, so comparing the streamed

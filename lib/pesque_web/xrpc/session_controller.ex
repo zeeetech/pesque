@@ -299,6 +299,14 @@ defmodule PesqueWeb.Xrpc.SessionController do
     })
   end
 
+  defp put_account_status(body, %{active: true}), do: Map.put(body, "active", true)
+
+  defp put_account_status(body, %{active: false}) do
+    body
+    |> Map.put("active", false)
+    |> Map.put("status", "deactivated")
+  end
+
   # The guard on the password is the boundary fix for a status-code oracle.
   # Argon2 raises ArgumentError from the NIF on anything that is not a binary,
   # and it only gets there for an identifier a row names: an unknown handle
@@ -311,13 +319,14 @@ defmodule PesqueWeb.Xrpc.SessionController do
       {:ok, user, app_password} ->
         {:ok, session} = Accounts.issue_session(user.did, app_password: app_password)
 
-        body = %{
-          "accessJwt" => session.access_jwt,
-          "refreshJwt" => session.refresh_jwt,
-          "handle" => user.handle,
-          "did" => user.did,
-          "active" => true
-        }
+        body =
+          %{
+            "accessJwt" => session.access_jwt,
+            "refreshJwt" => session.refresh_jwt,
+            "handle" => user.handle,
+            "did" => user.did
+          }
+          |> put_account_status(user)
 
         # The email is sensitive account state: a non-privileged app password
         # never sees it, here or in getSession, or the getSession gate would be
@@ -355,13 +364,18 @@ defmodule PesqueWeb.Xrpc.SessionController do
   def refresh_session(conn, _params) do
     with ["Bearer " <> token] <- get_req_header(conn, "authorization"),
          {:ok, session, user} <- Accounts.rotate_session(token) do
-      json(conn, %{
-        "accessJwt" => session.access_jwt,
-        "refreshJwt" => session.refresh_jwt,
-        "handle" => user.handle,
-        "did" => user.did,
-        "active" => true
-      })
+      json(
+        conn,
+        put_account_status(
+          %{
+            "accessJwt" => session.access_jwt,
+            "refreshJwt" => session.refresh_jwt,
+            "handle" => user.handle,
+            "did" => user.did
+          },
+          user
+        )
+      )
     else
       _ -> Xrpc.error(conn, 401, "InvalidToken", "refresh token is expired or revoked")
     end
@@ -597,11 +611,12 @@ defmodule PesqueWeb.Xrpc.SessionController do
     # The email is the account holder's to grant, not the method's to leak: a
     # token whose grants do not name it gets the session without it, which the
     # lexicon marks as not required. `emailConfirmed` rides with the email.
-    reply = %{
-      "handle" => user.handle,
-      "did" => user.did,
-      "active" => true
-    }
+    reply =
+      %{
+        "handle" => user.handle,
+        "did" => user.did
+      }
+      |> put_account_status(user)
 
     reply =
       if Grants.email_visible?(conn.assigns.grants) do
