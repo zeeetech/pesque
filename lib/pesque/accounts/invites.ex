@@ -86,6 +86,28 @@ defmodule Pesque.Accounts.Invites do
 
   defp consume_invite_code(_code, _did), do: {:error, :invalid_invite_code}
 
+  # Undoes one claimed use when account creation fails after the invite code
+  # was claimed. The first update targets that account's own claim; the fallback
+  # only decrements when a multi-use code's used_by has since moved to another
+  # account, so that account's marker is kept and uses never drops below 0.
+
+  def release(code, did) when is_binary(code) and is_binary(did) do
+    {count, _} =
+      from(i in InviteCode,
+        where: i.code == ^code and i.uses > 0 and i.used_by == ^did
+      )
+      |> Repo.update_all(inc: [uses: -1], set: [used_by: nil, used_at: nil])
+
+    if count == 0 do
+      from(i in InviteCode, where: i.code == ^code and i.uses > 0)
+      |> Repo.update_all(inc: [uses: -1])
+    end
+
+    :ok
+  end
+
+  def release(_code, _did), do: :ok
+
   # Checked before anything else is touched, because the changeset would
   # otherwise reject it after a key file had already been claimed.
 

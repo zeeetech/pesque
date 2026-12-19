@@ -42,18 +42,26 @@ defmodule Pesque.Accounts.Users do
          :ok <- check_available(identity, email),
          {:ok, account} <- claim_account(identity),
          {:ok, password_hash} <- Password.hash(password) do
+      invite_code = Keyword.get(opts, :invite_code)
+
       with {:ok, user} <-
              insert(
                account.identity,
                email,
                password_hash,
                account.key.pub_multibase,
-               Keyword.get(opts, :invite_code),
+               invite_code,
                true,
                account.plc_operation
-             ),
-           :ok <- initialize_local_repo(user.did) do
-        {:ok, user}
+             ) do
+        case initialize_local_repo(user.did) do
+          :ok ->
+            {:ok, user}
+
+          {:error, reason} ->
+            cleanup_failed_creation(account.identity, user.did, invite_code)
+            {:error, reason}
+        end
       end
     end
   end
@@ -88,6 +96,37 @@ defmodule Pesque.Accounts.Users do
       end
     end)
   end
+
+  # A created row whose genesis never completed is torn down in the same order
+  # it was built: the repo process first, so nothing can rewrite what the
+  # transaction deletes. The key is removed only after the row and its claim
+  # are gone, except under single mode, where the key is the host's own.
+
+  defp cleanup_failed_creation(identity, did, invite_code) do
+    _ = RepoServer.stop(did)
+
+    result =
+      Repo.transaction(
+        fn ->
+          RepoStore.delete_repo_data!(did)
+          Repo.delete_all(from u in User, where: u.did == ^did)
+          if is_binary(invite_code), do: Invites.release(invite_code, did)
+        end,
+        mode: :immediate
+      )
+
+    case result do
+      {:ok, _} ->
+        cleanup_claimed_keys(identity)
+
+      {:error, reason} ->
+        Logger.warning("failed account cleanup did not commit", did: did, reason: inspect(reason))
+    end
+  end
+
+  defp cleanup_claimed_keys(%{mode: :single, method: :web}), do: :ok
+  defp cleanup_claimed_keys(%{did: did}) when is_binary(did), do: Pesque.Plc.Keys.delete(did)
+  defp cleanup_claimed_keys(_identity), do: :ok
 
   # The DID method a new account is minted with. An explicit :identity option
   # wins; otherwise it defaults from the mode: single mode defaults to did:web
@@ -980,11 +1019,11 @@ defmodule Pesque.Accounts.Users do
         {:ok, user}
 
       {:error, :invalid_invite_code} ->
-        Pesque.Plc.Keys.delete(identity.did)
+        cleanup_claimed_keys(identity)
         {:error, :invalid_invite_code}
 
       {:error, changeset} ->
-        Pesque.Plc.Keys.delete(identity.did)
+        cleanup_claimed_keys(identity)
 
         cond do
           email_taken?(changeset) -> {:error, :email_taken}

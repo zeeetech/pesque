@@ -26,13 +26,19 @@ defmodule Pesque.RepoGenesisTest do
   import Ecto.Query
   import ExUnit.CaptureLog
 
+  alias Pesque.Accounts
+  alias Pesque.Accounts.InviteCode
+  alias Pesque.Accounts.Invites
   alias Pesque.CID
+  alias Pesque.Identity
+  alias Pesque.Keys
   alias Pesque.Mst
   alias Pesque.Repo
   alias Pesque.RepoServer
   alias Pesque.RepoStore
   alias Pesque.RepoStore.Event
   alias Pesque.RepoSupervisor
+  alias Pesque.Storage
   alias Pesque.Tid
 
   test "a genesis that rolls back is retried until it lands" do
@@ -160,6 +166,108 @@ defmodule Pesque.RepoGenesisTest do
     assert rev(pid) != before.rev
   end
 
+  test "failed genesis during create_account cleans up user, repo process, keys, and invite code" do
+    put_mode(:multi)
+    {:ok, [%{codes: [code]}]} = Accounts.create_invite_codes(1, 1)
+
+    keys_before = File.ls!(Storage.keys_dir()) |> MapSet.new()
+    children_before = running_repo_pids()
+
+    held = hold_the_next_seq()
+    handle = "alice-#{suffix()}.localhost"
+    email = "alice-#{suffix()}@localhost"
+
+    capture_log(fn ->
+      assert {:error, :genesis_pending} =
+               Accounts.create_account(handle, email, "password123", invite_code: code)
+    end)
+
+    assert {:error, :not_found} = Accounts.repo_did(handle)
+    assert running_repo_pids() == children_before
+    assert MapSet.new(File.ls!(Storage.keys_dir())) == keys_before
+
+    assert %InviteCode{} = invite = Repo.get_by!(InviteCode, code: code)
+    assert invite.uses == 0
+    assert invite.used_by == nil
+    assert invite.used_at == nil
+
+    release(held)
+
+    assert {:ok, _user} =
+             Accounts.create_account(handle, email, "password123", invite_code: code)
+  end
+
+  test "Invites.release/2 refunds multi-use codes without clobbering another account and floors at zero" do
+    {:ok, [%{codes: [code]}]} = Accounts.create_invite_codes(1, 2)
+
+    assert :ok = Invites.consume(code, "did:plc:first")
+    assert :ok = Invites.consume(code, "did:plc:second")
+
+    assert :ok = Invites.release(code, "did:plc:first")
+
+    assert %InviteCode{} = invite = Repo.get_by!(InviteCode, code: code)
+    assert invite.uses == 1
+    assert invite.used_by == "did:plc:second"
+    assert invite.used_at != nil
+
+    assert :ok = Invites.release(code, "did:plc:second")
+
+    assert %InviteCode{} = invite = Repo.get_by!(InviteCode, code: code)
+    assert invite.uses == 0
+    assert invite.used_by == nil
+    assert invite.used_at == nil
+
+    assert :ok = Invites.release(code, "did:plc:second")
+    assert Repo.get_by!(InviteCode, code: code).uses == 0
+  end
+
+  test "single-mode did:web creation failures preserve the host signing key and clean up on genesis failure" do
+    put_mode(:single)
+
+    {:ok, host_key} = Keys.ensure(Identity.did())
+    key_path = Keys.path(Identity.did())
+    key_bytes = File.read!(key_path)
+
+    assert {:error, :invalid_invite_code} =
+             Accounts.create_account(
+               Identity.handle(),
+               "single-#{suffix()}@localhost",
+               "password123",
+               invite_code: "NOPE"
+             )
+
+    assert File.exists?(key_path)
+    assert File.read!(key_path) == key_bytes
+
+    held = hold_the_next_seq()
+
+    capture_log(fn ->
+      assert {:error, :genesis_pending} =
+               Accounts.create_account(
+                 Identity.handle(),
+                 "single-#{suffix()}@localhost",
+                 "password123"
+               )
+    end)
+
+    assert Accounts.get_user(Identity.did()) == nil
+    assert File.exists?(key_path)
+    assert File.read!(key_path) == key_bytes
+    assert alive_repo_pids(Identity.did()) == []
+
+    release(held)
+
+    assert {:ok, user} =
+             Accounts.create_account(
+               Identity.handle(),
+               "single-#{suffix()}@localhost",
+               "password123"
+             )
+
+    assert user.did == Identity.did()
+    assert user.pubkey_multibase == host_key.pub_multibase
+  end
+
   defp create(rkey) do
     %{
       "$type" => "com.atproto.repo.applyWrites#create",
@@ -200,6 +308,25 @@ defmodule Pesque.RepoGenesisTest do
   defp head(did), do: RepoStore.get_meta("rev:" <> did)
 
   defp events(did), do: Repo.aggregate(from(e in Event, where: e.did == ^did), :count)
+
+  defp running_repo_pids do
+    DynamicSupervisor.which_children(RepoSupervisor)
+    |> Enum.map(fn {_id, pid, _type, _mods} -> pid end)
+    |> Enum.filter(&Process.alive?/1)
+    |> MapSet.new()
+  end
+
+  defp alive_repo_pids(did) do
+    Registry.lookup(Pesque.RepoRegistry, did)
+    |> Enum.map(fn {pid, _} -> pid end)
+    |> Enum.filter(&Process.alive?/1)
+  end
+
+  defp put_mode(mode) do
+    previous = Application.get_env(:pesque, :mode)
+    on_exit(fn -> Application.put_env(:pesque, :mode, previous) end)
+    Application.put_env(:pesque, :mode, mode)
+  end
 
   defp eventually(fun, attempts \\ 100) do
     Enum.reduce_while(1..attempts, false, fn _, _ ->
