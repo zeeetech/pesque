@@ -76,6 +76,53 @@ defmodule Pesque.ConfigTest do
       assert settings.firehose_ip_connection_limit == 4
       assert settings.firehose_global_connection_limit == 8
       assert settings.proxy_response_limit == 8_388_608
+      assert settings.trusted_proxies == [{127, 0, 0, 1}, {0, 0, 0, 0, 0, 0, 0, 1}]
+
+      assert Keyword.take(Config.settings(settings), [:trusted_proxies]) == [
+               trusted_proxies: ["127.0.0.1", "::1"]
+             ]
+    end
+
+    test "parses trusted proxy addresses and CIDRs" do
+      path =
+        file("""
+        url_scheme = https
+        hostname = pds.example.com
+        port = 4000
+        data_dir = /data
+        trusted_proxies = 127.0.0.1, ::1, 172.16.0.0/12, fd00::/8
+        """)
+
+      expected = [
+        {127, 0, 0, 1},
+        {0, 0, 0, 0, 0, 0, 0, 1},
+        {{172, 16, 0, 0}, 12},
+        {{0xFD00, 0, 0, 0, 0, 0, 0, 0}, 8}
+      ]
+
+      assert {:ok, effective} = Config.effective(path)
+      assert effective.trusted_proxies == expected
+      assert Config.source_config!(path)[:trusted_proxies] == expected
+
+      assert Keyword.take(Config.settings(effective), [:trusted_proxies]) == [
+               trusted_proxies: ["127.0.0.1", "::1", "172.16.0.0/12", "fd00::/8"]
+             ]
+    end
+
+    test "rejects invalid trusted proxy addresses and prefix lengths" do
+      for bad <- ["not-an-ip", "172.16.0.0/33", "fd00::/129", "10.0.0.0/-1", "10.0.0.0/+8"] do
+        path =
+          file("""
+          url_scheme = https
+          hostname = pds.example.com
+          port = 4000
+          data_dir = /data
+          trusted_proxies = 127.0.0.1, #{bad}
+          """)
+
+        assert {:error, errors} = Config.effective(path)
+        assert errors.trusted_proxies =~ "line 5"
+      end
     end
 
     test "configures the firehose replay byte budget" do

@@ -145,6 +145,34 @@ defmodule Pesque.RateLimitTest do
     assert Plug.client_address(untrusted) == "192.0.2.5"
   end
 
+  test "dual-stack IPv4-mapped IPv6 peers match IPv4 trusted proxies and normalize when untrusted" do
+    # ::ffff:127.0.0.1 matches default 127.0.0.1
+    loopback_v6 =
+      conn(:get, "/")
+      |> Map.put(:remote_ip, {0, 0, 0, 0, 0, 0xFFFF, 0x7F00, 0x0001})
+      |> put_req_header("x-forwarded-for", "203.0.113.5")
+
+    assert Plug.client_address(loopback_v6) == "203.0.113.5"
+
+    # ::ffff:172.18.0.3 matches 172.16.0.0/12
+    put_trusted_proxies([{{172, 16, 0, 0}, 12}])
+
+    bridge_v6 =
+      conn(:get, "/")
+      |> Map.put(:remote_ip, {0, 0, 0, 0, 0, 0xFFFF, 0xAC12, 0x0003})
+      |> put_req_header("x-forwarded-for", "203.0.113.9")
+
+    assert Plug.client_address(bridge_v6) == "203.0.113.9"
+
+    # Untrusted ::ffff:198.51.100.10 ignores x-forwarded-for and normalizes to IPv4
+    untrusted_v6 =
+      conn(:get, "/")
+      |> Map.put(:remote_ip, {0, 0, 0, 0, 0, 0xFFFF, 0xC633, 0x640A})
+      |> put_req_header("x-forwarded-for", "203.0.113.9")
+
+    assert Plug.client_address(untrusted_v6) == "198.51.100.10"
+  end
+
   # The spec counts both, and they are counted in one pass: a limit met by the
   # account refuses even when the address has budget left.
   test "an account and an address are two keys, not one" do

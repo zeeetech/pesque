@@ -172,12 +172,25 @@ defmodule PesqueWeb.Plugs.RateLimit do
     end
   end
 
-  defp remote_address(conn), do: conn.remote_ip |> :inet.ntoa() |> to_string()
+  defp remote_address(conn), do: conn.remote_ip |> normalize_ip() |> :inet.ntoa() |> to_string()
+
+  # Dual-stack IPv6 sockets report IPv4 peers as IPv4-mapped IPv6 addresses
+  # (::ffff:a.b.c.d). Unwrap them so IPv4 trusted_proxies entries match and
+  # untrusted clients do not split buckets across address encodings.
+  defp normalize_ip({0, 0, 0, 0, 0, 0xFFFF, hi, lo}) do
+    {hi >>> 8, hi &&& 0xFF, lo >>> 8, lo &&& 0xFF}
+  end
+
+  defp normalize_ip(ip), do: ip
 
   defp trusted_proxy?(remote_ip) do
+    normalized = normalize_ip(remote_ip)
+
     :pesque
     |> Application.get_env(:trusted_proxies, @default_trusted_proxies)
-    |> Enum.any?(&trusted_entry?(&1, remote_ip))
+    |> Enum.any?(fn entry ->
+      trusted_entry?(entry, normalized) or trusted_entry?(entry, remote_ip)
+    end)
   end
 
   defp trusted_entry?({network, prefix_len}, remote_ip) when is_integer(prefix_len),

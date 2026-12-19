@@ -19,3 +19,7 @@ data_dir = /data
 
 # Optional relay announcements.
 # crawler = https://bsky.network
+
+# Optional reverse proxy IPs/CIDRs trusted for X-Forwarded-For (default: 127.0.0.1, ::1).
+# Uncomment when your proxy runs in another container or host (e.g. Docker Compose Caddy profile).
+# trusted_proxies = 127.0.0.1, ::1, 172.16.0.0/12

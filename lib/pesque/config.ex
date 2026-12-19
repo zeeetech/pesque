@@ -36,12 +36,14 @@ defmodule Pesque.Config do
           proxy_response_limit: integer,
           admin_dids: list(String.t()) | nil,
           privacy_policy_url: URI.t() | nil,
-          terms_of_service_url: URI.t() | nil
+          terms_of_service_url: URI.t() | nil,
+          trusted_proxies: list(__MODULE__.TrustedProxy.entry())
         }
 
   @port_expectation "must be an integer between 1 and 65535"
   @host_expectation "is invalid"
   @lexicon_expectation "must be an https URL or empty"
+  @default_trusted_proxies [{127, 0, 0, 1}, {0, 0, 0, 0, 0, 0, 0, 1}]
 
   @template """
   # pesque configuration. Full reference: docs/installation.md#configuration
@@ -65,11 +67,15 @@ defmodule Pesque.Config do
 
   # Optional relay announcements.
   # crawler = https://bsky.network
+
+  # Optional reverse proxy IPs/CIDRs trusted for X-Forwarded-For (default: 127.0.0.1, ::1).
+  # Uncomment when your proxy runs in another container or host (e.g. Docker Compose Caddy profile).
+  # trusted_proxies = 127.0.0.1, ::1, 172.16.0.0/12
   """
 
   @required ~w(url_scheme hostname port data_dir)a
 
-  @fields ~w(mode handle_domain registration crawler plc_directory lexicon_aggregator blob_upload_limit repo_import_limit sync_blocks_limit firehose_replay_limit firehose_pending_frame_limit firehose_pending_byte_limit firehose_connection_rate_limit firehose_ip_connection_limit firehose_global_connection_limit proxy_timeout proxy_response_limit admin_dids privacy_policy_url terms_of_service_url)a ++
+  @fields ~w(mode handle_domain registration crawler plc_directory lexicon_aggregator blob_upload_limit repo_import_limit sync_blocks_limit firehose_replay_limit firehose_pending_frame_limit firehose_pending_byte_limit firehose_connection_rate_limit firehose_ip_connection_limit firehose_global_connection_limit proxy_timeout proxy_response_limit admin_dids privacy_policy_url terms_of_service_url trusted_proxies)a ++
             @required
 
   @keys Enum.map(@fields, &to_string/1)
@@ -99,6 +105,7 @@ defmodule Pesque.Config do
     field :admin_dids, {:array, :string}, default: []
     field :privacy_policy_url, __MODULE__.URI
     field :terms_of_service_url, __MODULE__.URI
+    field :trusted_proxies, {:array, __MODULE__.TrustedProxy}, default: @default_trusted_proxies
   end
 
   @impl true
@@ -215,7 +222,8 @@ defmodule Pesque.Config do
       proxy_response_limit: settings.proxy_response_limit,
       admin_dids: settings.admin_dids || [],
       privacy_policy_url: url(settings.privacy_policy_url),
-      terms_of_service_url: url(settings.terms_of_service_url)
+      terms_of_service_url: url(settings.terms_of_service_url),
+      trusted_proxies: Enum.map(settings.trusted_proxies, &__MODULE__.TrustedProxy.format/1)
     ]
   end
 
@@ -225,6 +233,7 @@ defmodule Pesque.Config do
       |> Map.new(fn {key, {value, _line}} -> {key, value} end)
       |> split_list("crawler")
       |> split_list("admin_dids")
+      |> split_list("trusted_proxies")
 
     changeset = changeset(attrs)
 
@@ -297,7 +306,8 @@ defmodule Pesque.Config do
       proxy_response_limit: settings.proxy_response_limit,
       privacy_policy_url: url(settings.privacy_policy_url) || "",
       terms_of_service_url: url(settings.terms_of_service_url) || "",
-      admin_dids: settings.admin_dids || []
+      admin_dids: settings.admin_dids || [],
+      trusted_proxies: settings.trusted_proxies
     ]
   end
 
@@ -424,6 +434,15 @@ defmodule Pesque.Config do
         {:parameterized, {Ecto.Enum, _}} ->
           msg <> ", expected one of [#{Enum.join(opts[:enum], ", ")}]"
 
+        {:array, __MODULE__.TrustedProxy} ->
+          msg <> ", expected IP addresses or CIDRs"
+
+        {:array, __MODULE__.URI} ->
+          msg <> ", expected URLs"
+
+        {:array, inner} ->
+          msg <> ", expected list of #{inner}"
+
         type ->
           msg <> ", expected #{type}"
       end
@@ -434,6 +453,9 @@ defmodule Pesque.Config do
   defp fold_error(msg, opts) do
     Enum.reduce(opts, msg, fn
       {_, {:parameterized, {Ecto.Enum, _}}}, acc ->
+        acc
+
+      {_, {:array, _}}, acc ->
         acc
 
       {key, value}, acc ->
