@@ -25,6 +25,29 @@ defmodule Pesque.BlobTest do
     refute File.exists?(Blob.path(@did, cid) <> ".tmp")
   end
 
+  # A fixed temp path makes concurrent writers share a file: one rename takes
+  # the .tmp away from every writer still using it, and that writer fails or
+  # leaves a truncated final file behind.
+  test "concurrent puts of the same bytes do not share a temp file" do
+    payload = String.duplicate("concurrent-blob-", 16_384)
+    cid = CID.from_data(payload, CID.raw())
+
+    for _round <- 1..5 do
+      results =
+        1..20
+        |> Enum.map(fn _index ->
+          Task.async(fn -> Blob.put(@did, cid, payload) end)
+        end)
+        |> Task.await_many(30_000)
+
+      assert Enum.all?(results, &(&1 == :ok))
+      assert Blob.read(@did, cid) == {:ok, payload}
+    end
+
+    blob_dir = Path.dirname(Blob.path(@did, cid))
+    refute Enum.any?(File.ls!(blob_dir), &String.contains?(&1, ".tmp"))
+  end
+
   test "read answers :enoent for a cid that was never written" do
     cid = CID.from_data("never written", CID.raw())
 

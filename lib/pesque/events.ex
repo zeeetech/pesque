@@ -79,17 +79,22 @@ defmodule Pesque.Events do
     if byte_size(frame) > Commit.max_frame_bytes() do
       {:error, :frame_too_large}
     else
-      target_seq = RepoStore.event_cursor()
-
-      try do
-        GenServer.call(__MODULE__, {:drain, target_seq})
-      catch
-        :exit, _reason -> {:error, :dispatcher_unavailable}
-      end
+      drain()
     end
   end
 
   def broadcast(_frame), do: {:error, :invalid_frame}
+
+  @doc "Dispatches persisted events up to the current cursor to live subscribers."
+  def drain do
+    target_seq = RepoStore.event_cursor()
+
+    try do
+      GenServer.call(__MODULE__, {:drain, target_seq})
+    catch
+      :exit, _reason -> {:error, :dispatcher_unavailable}
+    end
+  end
 
   @impl true
   def handle_call({:drain, target_seq}, _from, state) do

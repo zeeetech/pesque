@@ -12,6 +12,7 @@ defmodule Pesque.Control.Server do
   alias Pesque.RepoStore
 
   @request_timeout 30_000
+  @max_packet_bytes 6 * 1024 * 1024
 
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts)
@@ -46,6 +47,7 @@ defmodule Pesque.Control.Server do
       :binary,
       {:ifaddr, {:local, socket_path}},
       {:packet, 4},
+      {:packet_size, @max_packet_bytes},
       {:active, false},
       {:reuseaddr, true}
     ])
@@ -102,14 +104,18 @@ defmodule Pesque.Control.Server do
   end
 
   defp serve_in_worker(socket) do
-    worker = spawn(fn -> await_socket(socket) end)
+    case Task.Supervisor.start_child(Pesque.TaskSupervisor, fn -> await_socket(socket) end) do
+      {:ok, worker} ->
+        case :gen_tcp.controlling_process(socket, worker) do
+          :ok ->
+            send(worker, :serve)
 
-    case :gen_tcp.controlling_process(socket, worker) do
-      :ok ->
-        send(worker, :serve)
+          {:error, _reason} ->
+            Process.exit(worker, :kill)
+            :gen_tcp.close(socket)
+        end
 
       {:error, _reason} ->
-        Process.exit(worker, :kill)
         :gen_tcp.close(socket)
     end
   end
@@ -117,14 +123,18 @@ defmodule Pesque.Control.Server do
   defp await_socket(socket) do
     receive do
       :serve ->
-        response =
-          case :gen_tcp.recv(socket, 0, @request_timeout) do
-            {:ok, packet} -> request_response(packet)
-            {:error, reason} -> error_response(reason)
-          end
+        case :gen_tcp.recv(socket, 0, @request_timeout) do
+          {:ok, packet} ->
+            _ = :gen_tcp.send(socket, JSON.encode!(request_response(packet)))
+            :gen_tcp.close(socket)
 
-        _ = :gen_tcp.send(socket, JSON.encode!(response))
-        :gen_tcp.close(socket)
+          {:error, reason} when reason in [:emsgsize, :closed] ->
+            :gen_tcp.close(socket)
+
+          {:error, reason} ->
+            _ = :gen_tcp.send(socket, JSON.encode!(error_response(reason)))
+            :gen_tcp.close(socket)
+        end
     end
   end
 
@@ -278,7 +288,14 @@ defmodule Pesque.Control.Server do
     end
   end
 
-  defp dispatch("events.sync_seq", _args), do: {:ok, %{"status" => "ok"}}
+  defp dispatch("events.sync_seq", args) when args == %{} do
+    case Events.drain() do
+      :ok -> {:ok, %{"status" => "ok"}}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp dispatch("events.sync_seq", _args), do: {:error, :invalid_arguments}
 
   defp dispatch("events.broadcast", %{"frame" => frame}) when is_binary(frame) do
     case Events.broadcast(frame) do

@@ -4,6 +4,8 @@ defmodule Pesque.ControlTest do
   alias Pesque.Accounts
   alias Pesque.Control.Client
   alias Pesque.Control.Server
+  alias Pesque.EventFrames
+  alias Pesque.RepoStore
 
   @password "control-password"
 
@@ -53,6 +55,48 @@ defmodule Pesque.ControlTest do
     {^path, _server} = start_server(path)
 
     assert {:ok, %{"status" => "ok"}} = Client.call("ping", %{}, socket_path: path)
+  end
+
+  test "rejects an oversized packet and keeps serving other connections" do
+    {path, server} = start_server()
+
+    assert {:ok, socket} =
+             :gen_tcp.connect({:local, path}, 0, [:binary, {:active, false}], 1_000)
+
+    assert :ok = :gen_tcp.send(socket, <<100_000_000::32>> <> "ping")
+
+    result = :gen_tcp.recv(socket, 0, 2_000)
+    :gen_tcp.close(socket)
+
+    case result do
+      {:error, reason} -> assert reason in [:closed, :emsgsize]
+      {:ok, packet} -> assert {:ok, %{"ok" => false}} = JSON.decode(packet)
+    end
+
+    assert Process.alive?(server)
+    assert {:ok, %{"status" => "ok"}} = Client.call("ping", %{}, socket_path: path)
+  end
+
+  test "events.sync_seq with empty args drains persisted events to live subscribers" do
+    {path, _server} = start_server()
+    Registry.register(Pesque.EventRegistry, :firehose, [])
+
+    did = "did:web:example.com:user:sync#{System.unique_integer([:positive])}"
+    seq = RepoStore.claim_event_seq()
+    frame = EventFrames.account(seq, did, :activated)
+    assert RepoStore.insert_event!(did, seq, frame) == seq
+
+    assert {:ok, %{"status" => "ok"}} =
+             Client.call("events.sync_seq", %{}, socket_path: path)
+
+    assert_receive {:firehose_frame, ^frame}, 1_000
+  end
+
+  test "events.sync_seq rejects a non-binary did" do
+    {path, _server} = start_server()
+
+    assert {:error, {:remote, "invalid_arguments"}} =
+             Client.call("events.sync_seq", %{"did" => 123}, socket_path: path)
   end
 
   test "runs account lifecycle operations in the live VM and broadcasts account events" do

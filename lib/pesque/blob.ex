@@ -73,7 +73,7 @@ defmodule Pesque.Blob do
   """
   def put(did, %CID{} = cid, bytes) do
     final = path(did, cid)
-    tmp = final <> ".tmp"
+    tmp = final <> ".tmp." <> Base.url_encode64(:crypto.strong_rand_bytes(8), padding: false)
 
     with :ok <- File.mkdir_p(Path.dirname(final)),
          :ok <- File.write(tmp, bytes),
