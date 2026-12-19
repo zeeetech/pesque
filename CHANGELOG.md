@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.18.0](https://github.com/zeeetech/pesque/compare/pesque-v1.17.2...pesque-v1.18.0) (2026-12-19)
+
+
+### Features
+
+* **config:** support trusted_proxies config and IPv4-mapped IPv6 peers ([70a429a](https://github.com/zeeetech/pesque/commit/70a429a8fb712b9524c32b6ad540d6d549305d52))
+* **ops:** add opt-in Caddy Compose profile and container exec CLI path ([df34ce3](https://github.com/zeeetech/pesque/commit/df34ce3250db553f3ccd4320e6759b53f90f3a47))
+
 ## [1.17.2](https://github.com/zeeetech/pesque/compare/pesque-v1.17.1...pesque-v1.17.2) (2026-12-19)
 
 
