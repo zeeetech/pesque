@@ -166,7 +166,7 @@ After unreachable blocks are swept, `getBlocks` and `getRecord?cid=` return not-
 
 Request buckets are sessions (100/hour), reads (3000/5 minutes), writes (600/5 minutes), OAuth (100/hour), and firehose connection attempts (5/minute). Ordinary buckets count account and address; the tighter limit applies. Firehose attempts are address-only. `ratelimit-*` and `retry-after` describe attempt-rate refusals. Concurrent connections are separately capped at 4 per address and 8 globally; saturation returns 429 per address or 503 globally.
 
-Live queue limits include the incoming frame: an exact-limit frame is accepted; an over-limit frame causes `#info` with `ConsumerTooSlow` and closes the connection without enqueueing it. These budgets cover live messages, not replay. Only binary firehose messages count in a mailbox scan; an oversized raw mailbox closes without scanning. The address comes from `x-forwarded-for`, which requires a trusted proxy. Direct access makes per-IP limits ineffective. Fixed-window counters can double a limit at a window boundary.
+Live queue limits include the incoming frame: an exact-limit frame is accepted; an over-limit frame causes `#info` with `ConsumerTooSlow` and closes the connection without enqueueing it. These budgets cover live messages, not replay. Only binary firehose messages count in a mailbox scan; an oversized raw mailbox closes without scanning. `x-forwarded-for` is honored only when the socket peer matches `trusted_proxies` (default: `127.0.0.1, ::1`); configure the proxy IP or CIDR when your reverse proxy connects over a Docker bridge or another host. Fixed-window counters can double a limit at a window boundary.
 
 ## Security and data exposure
 

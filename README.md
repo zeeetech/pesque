@@ -13,10 +13,12 @@ The name sounds like PDS and means “go fish” in Portuguese.
 
 State is one SQLite database and a blob directory; there is no cluster. Pesque
 fits a few accounts or a small community, not aggressive multi-tenant hosting.
-No admin UI, setup wizard, bundled TLS, or Caddy: operators provide a proxy and
-certificates.
+There is no admin UI or setup wizard; bring your own TLS proxy or enable the
+opt-in Caddy profile in Docker Compose.
 
-## Deploy with Docker Compose
+## Deploy
+
+### Docker Compose
 
 Download the [latest release](https://github.com/zeeetech/pesque/releases/latest)
 with its `SHA256SUMS` file, verify it, then start the server:
@@ -30,20 +32,32 @@ docker compose up --detach --wait
 ./pesque account create --handle pds.example.com --email alice@example.com
 ```
 
-This creates the first account in the default `single` mode. Registration is
-closed by default: browser signups need an invite unless it is opened, while
-operators can create accounts directly with the CLI. Browser signup and account
-migration require `multi`. A configurable `crawler` announces the
-server to relays; see the [installation guide](docs/installation.md).
+Need TLS too? Uncomment `trusted_proxies` in `pesque.conf`, review `Caddyfile`,
+and start with the opt-in Caddy profile (uses on-demand TLS via `/xrpc/_tls-check`):
 
-The NixOS flake module runs the same image under systemd: [installation](docs/installation.md#nixos).
+```bash
+docker compose --profile caddy up --detach --wait
+```
 
-## Operate it
+The first account uses the default `single` mode with registration closed
+(browser signups need an invite unless opened, while the CLI can always create
+accounts). Browser signup and account migration require `multi`; set `crawler`
+to announce to relays. See the [installation guide](docs/installation.md).
 
-The Compose bundle's `./pesque` command provides operator tasks:
+### NixOS
+
+The flake module runs the same pinned OCI image under systemd (`services.beam.containers.pesque`
+and `services.pesque`) and installs a configured `pesque` CLI:
+[NixOS installation](docs/installation.md#nixos).
+
+## Operate
+
+`./pesque` (Compose) and `sudo pesque` (NixOS) run CLI verbs inside the running
+container via `exec` and fall back to a one-off container when stopped:
 
 ```bash
 ./pesque doctor
+./pesque status
 ./pesque backup
 ./pesque migrate --old-pds https://bsky.social \
   --handle alice.example.com --email alice@example.com
@@ -56,18 +70,22 @@ covers configuration, TLS proxy setup, account modes, and verification.
 ## Run from source
 
 For development, not a supported deployment path. Requires Elixir 1.19+ on
-OTP 28+ and a C toolchain:
+OTP 28+ and a C toolchain (or `nix develop`):
 
 ```bash
-mix deps.get
 cat > pesque.conf <<'EOF'
 url_scheme = http
 hostname = localhost
 port = 4000
 data_dir = data
 EOF
-mix run --no-start -e 'Enum.each(Pesque.Config.source_config!(), fn {k, v} -> Application.put_env(:pesque, k, v) end); Pesque.Release.prepare()'
+mix setup
 mix phx.server
+```
+
+In another terminal:
+
+```bash
 curl http://localhost:4000/xrpc/_health
 ```
 

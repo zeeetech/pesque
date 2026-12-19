@@ -10,18 +10,17 @@ Oi! Se você quer operar um PDS seu no ATProto, o Pesque é um servidor em
 Elixir para criar contas, assinar repositórios e servir dados públicos,
 blobs e firehose. O nome lembra PDS e faz o convite: “vai pescar”.
 
-## Antes de começar
-
 O servidor guarda estado em um SQLite e num diretório de blobs; não há
 cluster. Ele atende uma ou poucas contas, ou uma comunidade pequena, não
-hospedagem multi-tenant agressiva. Não inclui painel administrativo,
-assistente de configuração, TLS ou Caddy. Proxy reverso e certificados ficam
-com quem opera.
+hospedagem multi-tenant agressiva. Não inclui painel administrativo nem
+assistente de configuração; use seu próprio proxy TLS ou ative o perfil
+opcional do Caddy no Docker Compose.
 
-Em produção, há dois caminhos suportados: o bundle Docker Compose e o módulo
-NixOS, que executam a mesma imagem. O guia de
-[instalação NixOS](docs/installation.md#nixos) tem os detalhes. Para Compose,
-baixe o bundle e o `SHA256SUMS` do
+## Deploy
+
+### Docker Compose
+
+Baixe o bundle e o `SHA256SUMS` do
 [release mais recente](https://github.com/zeeetech/pesque/releases/latest):
 
 ```bash
@@ -33,35 +32,35 @@ docker compose up --detach --wait
 ./pesque account create --handle pds.example.com --email alice@example.com
 ```
 
+Quer TLS junto? Descomente `trusted_proxies` no `pesque.conf`, revise o
+`Caddyfile` e suba com o perfil opcional do Caddy (usa TLS sob demanda via
+`/xrpc/_tls-check`):
+
+```bash
+docker compose --profile caddy up --detach --wait
+```
+
 A primeira conta usa `single`, o modo padrão. O registro é fechado por padrão:
 cadastros pelo navegador precisam de convite, a menos que você o abra, mas o
 CLI permite criar contas diretamente. Cadastro pelo navegador e migração exigem
-`multi`; `crawler` permite anunciar o servidor a relays.
+`multi`; `crawler` permite anunciar o servidor a relays. Veja o
+[guia de instalação](docs/installation.md).
 
-## Se a ideia é desenvolver
+### NixOS
 
-Rodar da fonte serve para desenvolvimento, não é um caminho suportado de
-implantação. Você precisa de Elixir 1.19+ com OTP 28+ e um toolchain de C:
-
-```bash
-mix deps.get
-cat > pesque.conf <<'EOF'
-url_scheme = http
-hostname = localhost
-port = 4000
-data_dir = data
-EOF
-mix run --no-start -e 'Enum.each(Pesque.Config.source_config!(), fn {k, v} -> Application.put_env(:pesque, k, v) end); Pesque.Release.prepare()'
-mix phx.server
-curl http://localhost:4000/xrpc/_health
-```
+O módulo de flake roda a mesma imagem OCI sob systemd
+(`services.beam.containers.pesque` e `services.pesque`) e instala o comando
+`pesque` já configurado: [instalação NixOS](docs/installation.md#nixos).
 
 ## No dia a dia
 
-O bundle também traz comandos para diagnóstico e manutenção:
+`./pesque` (Compose) e `sudo pesque` (NixOS) rodam os comandos do CLI dentro
+do container em execução via `exec`, caindo para um container avulso quando o
+serviço estiver parado:
 
 ```bash
 ./pesque doctor
+./pesque status
 ./pesque backup
 ./pesque migrate --old-pds https://bsky.social \
   --handle alice.example.com --email alice@example.com
@@ -69,9 +68,36 @@ O bundle também traz comandos para diagnóstico e manutenção:
 
 O comando de migração só vale para instalações em `multi`. Os guias de
 [instalação](docs/installation.md) e [operação](docs/operations.md) cobrem
-configuração, contas, backup e restauração, migração, atualizações e limites.
-Eles são mantidos em inglês. Para contribuir, consulte
-[CONTRIBUTING.md](CONTRIBUTING.md), que explica o setup e o gate `mix precommit`.
+configuração, proxy TLS, contas, backup e restauração, migração, atualizações
+e limites (mantidos em inglês).
+
+## Rodar da fonte
+
+Rodar da fonte serve para desenvolvimento, não é um caminho suportado de
+implantação. Você precisa de Elixir 1.19+ com OTP 28+ e um toolchain de C
+(ou `nix develop`):
+
+```bash
+cat > pesque.conf <<'EOF'
+url_scheme = http
+hostname = localhost
+port = 4000
+data_dir = data
+EOF
+mix setup
+mix phx.server
+```
+
+Em outro terminal:
+
+```bash
+curl http://localhost:4000/xrpc/_health
+```
+
+## Contribuindo
+
+Consulte [CONTRIBUTING.md](CONTRIBUTING.md) para o setup de desenvolvimento e o
+gate `mix precommit`.
 
 ## Licença
 

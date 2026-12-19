@@ -5,7 +5,7 @@ Pesque supports two deployments of the same pinned OCI image: the Compose bundle
 ## Requirements and mode
 
 - Docker is required for both deployment paths; Compose also needs Compose v2.
-- Public federation needs a hostname and HTTPS. Pesque serves plain HTTP; TLS termination is the operator's responsibility ([TLS proxy](#behind-a-tls-proxy)).
+- Public federation needs a hostname and HTTPS. Pesque serves plain HTTP; terminate TLS with your own proxy or the opt-in Caddy Compose profile ([TLS proxy](#behind-a-tls-proxy)).
 - Source development needs Elixir 1.19+, OTP 28+ and a C toolchain for SQLite.
 
 The server DID is always `did:web:<hostname>`. `mode` controls account topology:
@@ -33,7 +33,15 @@ docker compose up --detach --wait
 ./pesque account create --handle pds.example.com --email alice@example.com
 ```
 
-The bundle contains a release-pinned `compose.yaml`, the readable host command `pesque`, and `pesque.conf.example`. `init` writes `pesque.conf` and creates `backups/`, without overwriting existing configuration. State is in the `pesque-data` volume at `/data`; the config is mounted read-only. The service publishes `127.0.0.1:4000:4000` for a local proxy. If changing the host-side port, keep the container port equal to `port` in the config. The image runs non-root and includes a health check.
+The bundle contains a release-pinned `compose.yaml`, the host command `pesque`, `pesque.conf.example`, and `Caddyfile.example`. `init` writes `pesque.conf` and `Caddyfile` and creates `backups/`, without overwriting existing files. State is in the `pesque-data` volume at `/data`; the config is mounted read-only. The service publishes `127.0.0.1:4000:4000` for a local proxy. If changing the host-side port, keep the container port equal to `port` in the config. The image runs non-root and includes a health check.
+
+To include an automatic TLS reverse proxy in the same Compose stack, uncomment `trusted_proxies = 127.0.0.1, ::1, 172.16.0.0/12` in `pesque.conf`, review `Caddyfile` (optional ACME `email`), point DNS at the host, and enable the `caddy` profile:
+
+```bash
+docker compose --profile caddy up --detach --wait
+```
+
+Without `--profile caddy`, Caddy is not started and ports 80 and 443 stay untouched.
 
 Run lifecycle commands in the bundle directory:
 
@@ -43,7 +51,7 @@ docker compose restart pesque
 docker compose logs -f pesque
 ```
 
-Updates are manual: unpack the new bundle over the deployment directory or change the image tag, then run `docker compose up --detach --wait`. The data volume and existing config remain. The `./pesque` command runs operator verbs in a temporary container against the same volume:
+Updates are manual: unpack the new bundle over the deployment directory or change the image tag, then run `docker compose up --detach --wait` (add `--profile caddy` if enabled). The data volume and existing config remain. When the service is running, `./pesque` executes operator verbs inside the running container via `docker compose exec` and falls back to a one-off container when stopped (`config` always validates in a fresh container against disk, and `restore` remains cold):
 
 ```bash
 ./pesque doctor                 # federation preflight
@@ -86,7 +94,7 @@ The flake module runs the same pinned image under systemd, generates `pesque.con
 }
 ```
 
-Set an explicit image tag or digest; `latest` is refused. `scheme`, `hostname`, `mode`, `handleDomain`, `registration` and `crawler` become configuration keys; `settings` passes other Pesque settings through, including limits, legal links and `admin_dids`. Set `crawler` to relay base URLs to announce the server at boot. Run `sudo pesque doctor` as a federation preflight.
+Set an explicit image tag or digest; `latest` is refused. `scheme`, `hostname`, `mode`, `handleDomain`, `registration` and `crawler` become configuration keys; `settings` passes other Pesque settings through, including limits, legal links, `admin_dids` and `trusted_proxies`. Set `crawler` to relay base URLs to announce the server at boot. Run `sudo pesque doctor` as a federation preflight.
 
 `services.beam.containers` (from `beam-overlay`) owns the image, UID/GID, storage, published port and systemd lifecycle. Docker is enabled by default. `port` is the container and host port, not the public port. With a public hostname, the origin uses the scheme's default port, so a proxy on 443 forwarding to port 4000 advertises `https://pds.example.com`. A loopback or private hostname includes the port.
 
@@ -101,31 +109,32 @@ sudo pesque backup
 sudo systemctl start pesque-backup
 ```
 
-The command uses one-off containers and needs Docker access. Updates are manual: set a new pinned image and run `nixos-rebuild switch`. The default `listenAddress` is `127.0.0.1`; the server still needs an operator-managed TLS proxy.
+The `pesque` command needs Docker access. When the `pesque` container is running and matches the current generation's image and mounts, `pesque` executes commands inside it via `docker exec`; when stopped or during a generation mismatch it falls back to a one-off `docker run --rm` container (`restore` always requires the service to be stopped). Updates are manual: set a new pinned image and run `nixos-rebuild switch`. The default `listenAddress` is `127.0.0.1`; the server still needs an operator-managed TLS proxy (if your proxy connects from a non-loopback address, set `services.pesque.settings.trusted_proxies`).
 
 ## From source
 
 For development only:
 
 ```bash
-mix deps.get
 cat > pesque.conf <<'EOF'
 url_scheme = http
 hostname = localhost
 port = 4000
 data_dir = data
 EOF
-mix run --no-start -e 'Enum.each(Pesque.Config.source_config!(), fn {k, v} -> Application.put_env(:pesque, k, v) end); Pesque.Release.prepare()'
+mix setup
 mix phx.server
 ```
 
-Startup does not create state. `Pesque.Release.prepare/0` creates the data directory, secret, signing and OAuth keys, and database; it reuses existing material. No `mix ecto.create` or manually generated secret is needed. Operator verbs run with `mix run -e 'Pesque.Cli.main()' account create ...`; this boots the endpoint too, then exits when the verb finishes. Development and test configs use a local PLC directory. Releases and browser flows use the public PLC directory.
+Startup does not create state. `mix setup` fetches dependencies, runs `mix pesque.prepare` (which creates the data directory, secret, signing and OAuth keys, and database, reusing existing material), and compiles. No `mix ecto.create` or manually generated secret is needed. Operator verbs run with `mix run -e 'Pesque.Cli.main()' account create ...`; this boots the endpoint too, then exits when the verb finishes. Development and test configs use a local PLC directory. Releases and browser flows use the public PLC directory.
 
 ## Behind a TLS proxy
 
-Federation requires HTTPS. Rate limits also use `x-forwarded-for`, so a directly reachable server without a trusted proxy has ineffective per-address limits. Pesque ships no proxy or certificates; operators configure TLS and forward to its plain HTTP listener. See [rate limits](operations.md#rate-limits-and-proxy).
+Federation requires HTTPS. Rate limits read `x-forwarded-for` only from peers listed in `trusted_proxies` (default: `127.0.0.1, ::1`). When running a reverse proxy in another container or host—such as the opt-in Compose `caddy` profile—add its IP or subnet (for example `trusted_proxies = 127.0.0.1, ::1, 172.16.0.0/12`). See [rate limits](operations.md#rate-limits-and-proxy).
 
-In `multi`, handles use subdomains. Caddy can issue on demand and check each requested name against Pesque before issuance. `GET /xrpc/_tls-check?domain=<name>` returns 200 for the server hostname and hosted handles, otherwise 403. This endpoint is public by design, reveals only whether a name is hosted and uses the read budget. Point the hostname and wildcard DNS at the server. A separate handle domain needs its own Caddy site label:
+In `multi`, handles use subdomains. Caddy can issue certificates on demand and check each requested name against Pesque before issuance. `GET /xrpc/_tls-check?domain=<name>` returns 200 for the server hostname and hosted handles, otherwise 403. This endpoint is public by design, reveals only whether a name is hosted and uses the read budget. Point the hostname and wildcard DNS (plus any separate `handle_domain`) at the server.
+
+Docker Compose ships this setup as an opt-in profile (`Caddyfile.example`, started with `docker compose --profile caddy up --detach --wait`). For a standalone host Caddy forwarding to `127.0.0.1:4000`, use:
 
 ```caddyfile
 {
@@ -186,6 +195,7 @@ data_dir = /data
 | `admin_dids` | empty | Comma-separated DIDs allowed to call `createInviteCodes` in `multi` |
 | `privacy_policy_url` | empty | Privacy page advertised by `describeServer`; unset omits it |
 | `terms_of_service_url` | empty | Terms page advertised by `describeServer`; unset omits it |
+| `trusted_proxies` | `127.0.0.1, ::1` | Comma-separated proxy IPs or CIDRs trusted for `X-Forwarded-For` |
 
 Do not change `hostname` on a server with accounts: `did:web` is bound to it. Changing `handle_domain` does not rewrite stored handles. Run `pesque config validate` after config edits or release swaps; it uses the provider's validation and prints effective values.
 
