@@ -114,6 +114,26 @@ defmodule Pesque.Repo.Blocks do
     end
   end
 
+  @doc """
+  The blocks a consumer needs to place the record at `key` in this repo: the MST
+  nodes from the current root down to the one holding its entry, plus the record
+  block itself. The walk is guided by the key, so nothing outside its path is
+  read.
+
+  Answers `{:error, :no_root}` with no commit, `:corrupt` when the root CID does
+  not parse or a block on the way is missing or undecodable, and `:not_found`
+  when the tree holds no entry for the key.
+  """
+  def blocks_for_key(did, key) do
+    with root when is_binary(root) <- SQLite.get_meta("root:" <> did),
+         {:ok, root_cid} <- CID.safe_parse(root) do
+      Mst.blocks_for_key(block_fetcher(did), root_cid, key)
+    else
+      nil -> {:error, :no_root}
+      _unparsable -> {:error, :corrupt}
+    end
+  end
+
   def block_count(did) do
     Repo.one(from b in Block, where: b.did == ^did, select: count(b.cid)) || 0
   end

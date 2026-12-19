@@ -92,7 +92,7 @@ defmodule PesqueWeb.Plugs.Admin do
   # is multi (where there is no single account to be the operator).
   defp single_account_did do
     with :single <- Pesque.mode(),
-         {:ok, did} <- Pesque.Accounts.resolve_handle(Identity.handle()) do
+         [did] <- Pesque.Accounts.hosted_dids(1, 0) do
       did
     else
       _none -> nil

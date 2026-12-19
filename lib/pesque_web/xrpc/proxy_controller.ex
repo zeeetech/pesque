@@ -72,7 +72,10 @@ defmodule PesqueWeb.Xrpc.ProxyController do
   # JSON forwarding behavior. Other POST bodies are passed through as bytes,
   # which is required for blob and other binary XRPC payloads.
   defp body(%{method: "POST"} = conn) do
-    if json?(conn) do
+    # A JSON-ish content type the parsers did not recognize leaves body_params
+    # unfetched; reading the raw bytes forwards exactly what the client sent
+    # instead of handing the encoder a struct it cannot represent.
+    if json?(conn) and not match?(%Plug.Conn.Unfetched{}, conn.body_params) do
       {:ok, JSON.encode!(conn.body_params), conn}
     else
       read_raw_body(conn)

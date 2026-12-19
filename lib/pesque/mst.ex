@@ -27,8 +27,6 @@ defmodule Pesque.Mst do
   alias Pesque.CBOR
   alias Pesque.CID
 
-  require Logger
-
   defmodule Node do
     @moduledoc """
     One MST node, in the shape the layering rules need.
@@ -657,6 +655,71 @@ defmodule Pesque.Mst do
     walk_to(blocks, root, target, [])
   end
 
+  @doc """
+  The blocks that place `key` in the tree rooted at `root`, in the order a
+  consumer needs them: the MST nodes from the root down to the one holding the
+  key, plus the record block the entry points at.
+
+  `fetch` is given a `%CID{}` and answers `{:ok, bytes}` or `{:error, reason}`.
+  The walk is guided by `key` alone: each node is read to choose the one subtree
+  the key belongs to, so a lookup costs O(log N) fetches and never touches a
+  subtree or record the key does not reach.
+
+  Answers `{:error, :not_found}` when no entry holds the key, and
+  `{:error, :corrupt}` when a node or record on the way is missing or does not
+  decode. Nothing here logs: this is a pure protocol core, and the caller owns
+  what a failed walk means.
+  """
+  def blocks_for_key(fetch, %CID{} = root, key) when is_function(fetch, 1) and is_binary(key) do
+    walk_for_key(fetch, root, key, [], 0)
+  end
+
+  @max_key_walk_depth 256
+
+  defp walk_for_key(_fetch, _cid, _key, _acc, depth) when depth > @max_key_walk_depth,
+    do: {:error, :corrupt}
+
+  defp walk_for_key(fetch, cid, key, acc, depth) do
+    case fetch.(cid) do
+      {:ok, bytes} ->
+        case decode_node(bytes) do
+          {:ok, entries} ->
+            acc = [{CID.to_string(cid), bytes} | acc]
+            index = find_gte(entries, key)
+
+            case at(entries, index) do
+              {:leaf, ^key, %CID{} = value_cid} ->
+                fetch_record(fetch, value_cid, acc)
+
+              _absent ->
+                case at(entries, index - 1) do
+                  {:node, %Node{cid: child_cid}} ->
+                    walk_for_key(fetch, child_cid, key, acc, depth + 1)
+
+                  _leaf_or_nil ->
+                    {:error, :not_found}
+                end
+            end
+
+          :error ->
+            {:error, :corrupt}
+        end
+
+      {:error, _reason} ->
+        {:error, :corrupt}
+    end
+  end
+
+  defp fetch_record(fetch, value_cid, acc) do
+    case fetch.(value_cid) do
+      {:ok, record_bytes} ->
+        {:ok, Enum.reverse([{CID.to_string(value_cid), record_bytes} | acc])}
+
+      {:error, _reason} ->
+        {:error, :corrupt}
+    end
+  end
+
   # acc is reversed: a node is prepended as the walk goes down and the list is
   # reversed once at the top, which keeps the root first in what is answered.
   defp walk_to(blocks, node, target, acc) do
@@ -681,12 +744,10 @@ defmodule Pesque.Mst do
             end
 
           :error ->
-            Logger.warning("block path gave up: #{node} does not decode")
             {:error, :corrupt}
         end
 
       :error ->
-        Logger.warning("block path gave up: #{node} is named by the tree but not stored")
         {:error, :corrupt}
     end
   end

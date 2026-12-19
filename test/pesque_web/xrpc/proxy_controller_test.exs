@@ -53,6 +53,28 @@ defmodule PesqueWeb.Xrpc.ProxyControllerTest do
            end)
   end
 
+  test "forwards a JSON-ish POST body the parsers left unfetched as raw bytes", %{user: user} do
+    body = ~s({"hello":"world"})
+
+    conn = post_proxy(body, "text/json", user)
+
+    assert conn.status == 200
+
+    assert_receive {:fetch, _uri, :post, headers, ^body}
+
+    assert Enum.any?(headers, fn {name, value} ->
+             String.downcase(name) == "content-type" and value == "text/json"
+           end)
+  end
+
+  test "keeps re-encoding a JSON POST body the parsers fetched", %{user: user} do
+    conn = post_proxy(~s({"hello":"world"}), "application/json", user)
+
+    assert conn.status == 200
+    assert_receive {:fetch, _uri, :post, _headers, body}
+    assert JSON.decode!(body) == %{"hello" => "world"}
+  end
+
   test "returns PayloadTooLarge when the raw request body exceeds the proxy limit", %{user: user} do
     previous_limit = Application.get_env(:pesque, :proxy_response_limit)
     Application.put_env(:pesque, :proxy_response_limit, 4)

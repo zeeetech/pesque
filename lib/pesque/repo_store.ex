@@ -28,6 +28,7 @@ defmodule Pesque.RepoStore do
   defdelegate block_cids(arg1), to: Blocks
   defdelegate blocks_by_cids(arg1, arg2), to: Blocks
   defdelegate block_stats(arg1, arg2), to: Blocks
+  defdelegate blocks_for_key(arg1, arg2), to: Blocks
   defdelegate blocks_for_path(arg1, arg2), to: Blocks
   defdelegate block_count(arg1), to: Blocks
   defdelegate sweep_blocks!(arg1), to: Blocks

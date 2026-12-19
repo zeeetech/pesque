@@ -131,4 +131,23 @@ defmodule PesqueWeb.PagesTest do
     refute conn.resp_body =~ ~s(href="/signup")
     refute conn.resp_body =~ ~s(href="/migrate")
   end
+
+  test "the single landing renders the account's handle and DID after a custom-domain move", %{
+    alice: alice
+  } do
+    put_mode(:single)
+
+    alice =
+      alice
+      |> Ecto.Changeset.change(handle: "custom.example.com")
+      |> Pesque.Repo.update!()
+
+    assert Accounts.resolve_handle(Pesque.Identity.handle()) == {:error, :not_found}
+
+    conn = request("/", Pesque.hostname())
+
+    assert conn.status == 200
+    assert conn.resp_body =~ alice.handle
+    assert conn.resp_body =~ alice.did
+  end
 end

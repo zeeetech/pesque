@@ -19,6 +19,7 @@ defmodule PesqueWeb.Plugs.AdminTest do
   import Plug.Conn
 
   alias Pesque.Identity
+  alias Pesque.Repo
   alias PesqueWeb.Plugs.Admin
 
   setup do
@@ -43,6 +44,33 @@ defmodule PesqueWeb.Plugs.AdminTest do
                "hunter2hunter2",
                identity: :plc
              )
+
+    refute conn_for(account.did).halted
+
+    host_conn = conn_for(Identity.did())
+    assert host_conn.halted
+    assert host_conn.status == 403
+  end
+
+  test "single mode follows the account DID even after its handle moves off the server name" do
+    Application.put_env(:pesque, :plc_client, Pesque.Plc.TestClient)
+    Pesque.FakeStore.put(:plc_submit_result, :ok)
+
+    assert {:ok, account} =
+             Pesque.Accounts.create_account(
+               Identity.handle(),
+               "server@localhost",
+               "hunter2hunter2",
+               identity: :plc
+             )
+
+    account =
+      account
+      |> Ecto.Changeset.change(handle: "custom.example.com")
+      |> Repo.update!()
+
+    assert account.handle == "custom.example.com"
+    assert Pesque.Accounts.resolve_handle(Identity.handle()) == {:error, :not_found}
 
     refute conn_for(account.did).halted
 

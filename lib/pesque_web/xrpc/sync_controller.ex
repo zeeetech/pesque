@@ -477,8 +477,8 @@ defmodule PesqueWeb.Xrpc.SyncController do
         nil ->
           sync_error(conn, :record_not_found)
 
-        %{cid: cid} ->
-          case RepoStore.blocks_for_path(did, cid) do
+        %{} ->
+          case RepoStore.blocks_for_key(did, "#{collection}/#{rkey}") do
             {:ok, blocks} -> send_stored_car(conn, root, Map.new(blocks))
             {:error, reason} -> sync_error(conn, reason)
           end

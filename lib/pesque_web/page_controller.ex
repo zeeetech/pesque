@@ -11,7 +11,6 @@ defmodule PesqueWeb.PageController do
   use Phoenix.Controller, formats: [:html]
 
   alias Pesque.Accounts
-  alias Pesque.Identity
   alias PesqueWeb.Csp
   alias PesqueWeb.ErrorHTML
   alias PesqueWeb.Host
@@ -58,8 +57,9 @@ defmodule PesqueWeb.PageController do
   # with none shows no identity rather than the DID it would mint.
   defp single_account do
     with :single <- Pesque.mode(),
-         {:ok, did} <- Accounts.resolve_handle(Identity.handle()) do
-      %{handle: Identity.handle(), did: did}
+         [did] <- Accounts.hosted_dids(1, 0),
+         %{handle: handle, did: did} <- Accounts.get_user(did) do
+      %{handle: handle, did: did}
     else
       _none -> nil
     end
