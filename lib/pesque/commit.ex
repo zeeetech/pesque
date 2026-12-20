@@ -61,7 +61,7 @@ defmodule Pesque.Commit do
              key: key,
              cid: cid,
              data: data,
-             prev_cid: if(action == "create", do: nil, else: Map.fetch!(entries, key))
+             prev_cid: if(action != "create", do: Map.fetch!(entries, key))
            }}
         end
 

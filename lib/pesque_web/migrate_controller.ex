@@ -163,8 +163,8 @@ defmodule PesqueWeb.MigrateController do
     cond do
       handle == "" -> {:error, :invalid_handle}
       handle =~ ~r/\s/ -> {:error, :invalid_handle}
-      not String.contains?(handle, ".") -> {:error, :invalid_handle}
-      true -> {:ok, handle}
+      String.contains?(handle, ".") -> {:ok, handle}
+      true -> {:error, :invalid_handle}
     end
   end
 

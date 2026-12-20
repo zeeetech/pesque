@@ -42,7 +42,8 @@ defmodule Pesque.MixProject do
       {:ecto_sqlite3, "~> 0.26"},
       {:argon2_elixir, "~> 4.1"},
       {:gettext, "~> 1.0"},
-      {:websock_adapter, "~> 0.6"}
+      {:websock_adapter, "~> 0.6"},
+      {:burnish, "~> 0.1", only: [:dev, :test], runtime: false}
     ]
   end
 

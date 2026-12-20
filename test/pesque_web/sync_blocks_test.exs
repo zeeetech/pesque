@@ -218,7 +218,7 @@ defmodule PesqueWeb.SyncBlocksTest do
   end
 
   defp get_blocks(did, cid_strings) do
-    query = Enum.map_join(cid_strings, "", &("&cids=" <> enc(&1)))
+    query = Enum.map_join(cid_strings, &("&cids=" <> enc(&1)))
 
     xrpc_get("/xrpc/com.atproto.sync.getBlocks?did=#{enc(did)}" <> query)
   end

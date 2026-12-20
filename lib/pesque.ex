@@ -142,5 +142,5 @@ defmodule Pesque do
   because the sets an atproto client asks for are vendored already and
   fetching from a host nobody chose is not a default anybody wants.
   """
-  def lexicon_aggregator, do: Application.get_env(:pesque, :lexicon_aggregator, nil)
+  def lexicon_aggregator, do: Application.get_env(:pesque, :lexicon_aggregator)
 end

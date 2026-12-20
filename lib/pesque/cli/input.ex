@@ -30,9 +30,10 @@ defmodule Pesque.Cli.Input do
         {:usage, "unknown option: #{flags}\n\n" <> usage}
 
       {opts, args, _invalid} ->
-        cond do
-          args == [] or allow_positional -> {:ok, opts, args}
-          true -> {:usage, "unexpected argument: #{hd(args)}\n\n" <> usage}
+        if args == [] or allow_positional do
+          {:ok, opts, args}
+        else
+          {:usage, "unexpected argument: #{hd(args)}\n\n" <> usage}
         end
     end
   end

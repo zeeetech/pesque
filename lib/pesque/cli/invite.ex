@@ -70,7 +70,7 @@ defmodule Pesque.Cli.Invite do
       Enum.each(codes, &IO.puts(code_line(&1)))
     end
 
-    unless Pesque.mode() == :multi do
+    if Pesque.mode() != :multi do
       IO.puts(
         gettext(
           "under single there is no signup page; accounts are made with pesque account create"

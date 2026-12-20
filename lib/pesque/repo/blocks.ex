@@ -174,11 +174,7 @@ defmodule Pesque.Repo.Blocks do
       MapSet.member?(marked, cid) ->
         walk(marked, blocks, queue, did)
 
-      not Map.has_key?(blocks, cid) ->
-        Logger.warning("block sweep gave up: #{cid} is named by the tree but not stored")
-        0
-
-      true ->
+      Map.has_key?(blocks, cid) ->
         case Mst.children(blocks[cid]) do
           {:ok, children} ->
             walk(MapSet.put(marked, cid), blocks, children ++ queue, did)
@@ -187,6 +183,10 @@ defmodule Pesque.Repo.Blocks do
             Logger.warning("block sweep gave up: #{cid} does not decode")
             0
         end
+
+      true ->
+        Logger.warning("block sweep gave up: #{cid} is named by the tree but not stored")
+        0
     end
   end
 

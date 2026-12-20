@@ -78,7 +78,7 @@ defmodule Pesque.Accounts.User do
   # a caller holding the row from before the deactivation would otherwise
   # compare nil against nil and leave the old time standing.
   def active_changeset(%__MODULE__{} = row, active) do
-    stamp = if active, do: nil, else: DateTime.truncate(DateTime.utc_now(), :second)
+    stamp = if !active, do: DateTime.truncate(DateTime.utc_now(), :second)
 
     row
     |> change(active: active)
