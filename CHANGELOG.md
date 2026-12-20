@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.1](https://github.com/zeeetech/pesque/compare/pesque-v1.18.0...pesque-v1.18.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **deps:** update all deps ([ea89028](https://github.com/zeeetech/pesque/commit/ea89028ab20b46c15c908250f5571b7ec9cd1c98))
+
 ## [1.18.0](https://github.com/zeeetech/pesque/compare/pesque-v1.17.2...pesque-v1.18.0) (2026-12-19)
 
 
