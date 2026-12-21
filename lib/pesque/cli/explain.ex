@@ -85,7 +85,7 @@ defmodule Pesque.Cli.Explain do
           domain: Enum.join(Pesque.handle_domains(), ", ")
         ),
       next:
-        gettext("under multi a handle looks like <name>.%{domain}",
+        gettext("under multi a handle is %{domain} or looks like <name>.%{domain}",
           domain: Pesque.handle_domain()
         ),
       detail: nil

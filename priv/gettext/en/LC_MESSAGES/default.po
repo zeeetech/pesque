@@ -27,7 +27,7 @@ msgid "This handle is hosted here. Everything below is public."
 msgstr ""
 
 #: lib/pesque_web/page_html.ex:73
-#: lib/pesque_web/signup_html.ex:76
+#: lib/pesque_web/signup_html.ex:92
 #, elixir-autogen, elixir-format
 msgid "about this server"
 msgstr ""
@@ -71,6 +71,7 @@ msgid "handle"
 msgstr ""
 
 #: lib/pesque_web/page_html.ex:27
+#: lib/pesque_web/signup_html.ex:73
 #, elixir-autogen, elixir-format
 msgid "handles"
 msgstr ""
@@ -246,7 +247,7 @@ msgid "unauthorized"
 msgstr ""
 
 #: lib/pesque_web/migrate_html.ex:214
-#: lib/pesque_web/signup_html.ex:155
+#: lib/pesque_web/signup_html.ex:171
 #, elixir-autogen, elixir-format
 msgid "An email is required."
 msgstr ""
@@ -256,12 +257,12 @@ msgstr ""
 msgid "At least 8 characters."
 msgstr ""
 
-#: lib/pesque_web/signup_html.ex:147
+#: lib/pesque_web/signup_html.ex:163
 #, elixir-autogen, elixir-format
 msgid "Choose a name with letters, numbers or hyphen. No dots and no spaces."
 msgstr ""
 
-#: lib/pesque_web/signup_html.ex:87
+#: lib/pesque_web/signup_html.ex:103
 #, elixir-autogen, elixir-format
 msgid "Fill in the form to create your account."
 msgstr ""
@@ -272,44 +273,44 @@ msgid "Letters, numbers and hyphen. This is the name people use to find you."
 msgstr ""
 
 #: lib/pesque_web/migrate_html.ex:180
-#: lib/pesque_web/signup_html.ex:119
+#: lib/pesque_web/signup_html.ex:135
 #, elixir-autogen, elixir-format
 msgid "Something went wrong on our side. Try again in a moment. If it keeps happening, tell whoever runs the server."
 msgstr ""
 
-#: lib/pesque_web/signup_html.ex:142
+#: lib/pesque_web/signup_html.ex:158
 #, elixir-autogen, elixir-format
 msgid "That code is not valid. It may have expired or already been used. Ask whoever invited you for a new one."
 msgstr ""
 
-#: lib/pesque_web/signup_html.ex:150
+#: lib/pesque_web/signup_html.ex:166
 #, elixir-autogen, elixir-format
 msgid "That name is already taken here. Choose another."
 msgstr ""
 
 #: lib/pesque_web/migrate_html.ex:153
-#: lib/pesque_web/signup_html.ex:94
+#: lib/pesque_web/signup_html.ex:110
 #, elixir-autogen, elixir-format
 msgid "The code whoever invited you sent."
 msgstr ""
 
-#: lib/pesque_web/signup_html.ex:153
+#: lib/pesque_web/signup_html.ex:169
 #, elixir-autogen, elixir-format
 msgid "The password needs at least 8 characters."
 msgstr ""
 
 #: lib/pesque_web/migrate_html.ex:253
-#: lib/pesque_web/signup_html.ex:165
+#: lib/pesque_web/signup_html.ex:181
 #, elixir-autogen, elixir-format
 msgid "This server already has its account."
 msgstr ""
 
-#: lib/pesque_web/signup_html.ex:83
+#: lib/pesque_web/signup_html.ex:99
 #, elixir-autogen, elixir-format
 msgid "This server is invite only. To create an account, you need a code from whoever invited you."
 msgstr ""
 
-#: lib/pesque_web/signup_html.ex:137
+#: lib/pesque_web/signup_html.ex:153
 #, elixir-autogen, elixir-format
 msgid "This server is invite only. You need a code to create an account."
 msgstr ""
@@ -319,19 +320,19 @@ msgstr ""
 msgid "We do not send confirmation emails. Keep this address: it is how whoever runs the server helps you recover the account."
 msgstr ""
 
-#: lib/pesque_web/signup_html.ex:66
+#: lib/pesque_web/signup_html.ex:82
 #, elixir-autogen, elixir-format
 msgid "Your account is ready. To sign in, open the official Bluesky app and use this name and the password you just chose."
 msgstr ""
 
-#: lib/pesque_web/signup_controller.ex:143
-#: lib/pesque_web/signup_html.ex:65
+#: lib/pesque_web/signup_controller.ex:155
+#: lib/pesque_web/signup_html.ex:81
 #, elixir-autogen, elixir-format
 msgid "account created"
 msgstr ""
 
 #: lib/pesque_web/page_html.ex:120
-#: lib/pesque_web/signup_controller.ex:139
+#: lib/pesque_web/signup_controller.ex:151
 #: lib/pesque_web/signup_html.ex:29
 #, elixir-autogen, elixir-format
 msgid "create account"
@@ -349,18 +350,18 @@ msgid "email"
 msgstr ""
 
 #: lib/pesque_web/migrate_html.ex:151
-#: lib/pesque_web/signup_html.ex:92
+#: lib/pesque_web/signup_html.ex:108
 #, elixir-autogen, elixir-format, fuzzy
 msgid "invite code"
 msgstr ""
 
 #: lib/pesque_web/migrate_html.ex:129
-#: lib/pesque_web/signup_html.ex:75
+#: lib/pesque_web/signup_html.ex:91
 #, elixir-autogen, elixir-format
 msgid "open the app"
 msgstr ""
 
-#: lib/pesque_web/signup_html.ex:69
+#: lib/pesque_web/signup_html.ex:85
 #, elixir-autogen, elixir-format
 msgid "your account"
 msgstr ""
@@ -368,7 +369,7 @@ msgstr ""
 #: lib/pesque_web/migrate_html.ex:44
 #: lib/pesque_web/migrate_html.ex:94
 #: lib/pesque_web/signup_html.ex:36
-#: lib/pesque_web/signup_html.ex:71
+#: lib/pesque_web/signup_html.ex:87
 #, elixir-autogen, elixir-format
 msgid "your name"
 msgstr ""
@@ -379,7 +380,7 @@ msgstr ""
 msgid "your password"
 msgstr ""
 
-#: lib/pesque_web/signup_html.ex:160
+#: lib/pesque_web/signup_html.ex:176
 #, elixir-autogen, elixir-format
 msgid "That email already belongs to an account here. If it is yours, that account still works, and you sign in with it through the app. To create a new account, use a different email."
 msgstr ""
@@ -997,11 +998,6 @@ msgstr ""
 msgid "this server already has an account; single mode serves exactly one"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:88
-#, elixir-autogen, elixir-format
-msgid "under multi a handle looks like <name>.%{domain}"
-msgstr ""
-
 #: lib/pesque/cli/invite.ex:75
 #, elixir-autogen, elixir-format
 msgid "under single there is no signup page; accounts are made with pesque account create"
@@ -1050,4 +1046,9 @@ msgstr ""
 #: lib/pesque/cli/status.ex:132
 #, elixir-autogen, elixir-format
 msgid "live node"
+msgstr ""
+
+#: lib/pesque/cli/explain.ex:88
+#, elixir-autogen, elixir-format
+msgid "under multi a handle is %{domain} or looks like <name>.%{domain}"
 msgstr ""

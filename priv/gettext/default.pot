@@ -998,11 +998,6 @@ msgstr ""
 msgid "this server already has an account; single mode serves exactly one"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:88
-#, elixir-autogen, elixir-format
-msgid "under multi a handle looks like <name>.%{domain}"
-msgstr ""
-
 #: lib/pesque/cli/invite.ex:75
 #, elixir-autogen, elixir-format
 msgid "under single there is no signup page; accounts are made with pesque account create"
@@ -1051,4 +1046,9 @@ msgstr ""
 #: lib/pesque/cli/status.ex:132
 #, elixir-autogen, elixir-format
 msgid "live node"
+msgstr ""
+
+#: lib/pesque/cli/explain.ex:88
+#, elixir-autogen, elixir-format
+msgid "under multi a handle is %{domain} or looks like <name>.%{domain}"
 msgstr ""

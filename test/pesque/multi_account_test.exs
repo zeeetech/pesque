@@ -115,6 +115,20 @@ defmodule Pesque.MultiAccountTest do
     assert Accounts.did_document_for(label) == {:error, :not_found}
   end
 
+  test "an account can claim a configured bare domain" do
+    on_exit(fn -> Application.delete_env(:pesque, :handle_domains) end)
+    Application.put_env(:pesque, :handle_domains, ["localhost", "Example.COM"])
+
+    assert {:ok, user} =
+             Accounts.create_account("Example.COM", unique("mail") <> "@example.com", @password)
+
+    assert user.handle == "example.com"
+    assert user.username == nil
+    assert Accounts.resolve_handle("example.com") == {:ok, user.did}
+    assert {:ok, document} = Accounts.did_document_for(user)
+    assert document["alsoKnownAs"] == ["at://example.com"]
+  end
+
   # A handle the server does not host and a handle that is taken are two
   # different answers, and the operator acts on them differently: one is "pick
   # a name on the server's domain", the other is "pick another name".

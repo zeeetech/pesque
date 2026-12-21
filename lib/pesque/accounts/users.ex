@@ -215,17 +215,20 @@ defmodule Pesque.Accounts.Users do
   end
 
   # A handle this server resolves without the network, by the shape each mode
-  # mints: single serves the bare handle domain as its one account,
-  # while multi serves only a label under it. The bare handle domain is
-  # not local under multi, so the apex is a handle an account takes and
-  # proves like any other, and the server's own identity no longer holds it.
+  # mints: single serves the primary bare handle domain as its one account,
+  # while multi serves any configured bare domain or a label under one.
 
   defp local_handle?(handle) when is_binary(handle) do
     normalized = handle |> String.trim() |> String.downcase()
 
     case Pesque.mode() do
-      :single -> normalized == Pesque.handle_domain()
-      :multi -> Enum.any?(Pesque.handle_domains(), &String.ends_with?(normalized, "." <> &1))
+      :single ->
+        normalized == Pesque.handle_domain()
+
+      :multi ->
+        Enum.any?(Pesque.handle_domains(), fn domain ->
+          normalized == domain or String.ends_with?(normalized, "." <> domain)
+        end)
     end
   end
 
@@ -631,6 +634,7 @@ defmodule Pesque.Accounts.Users do
     |> Enum.sort_by(&String.length/1, :desc)
     |> Enum.find_value(:error, fn domain ->
       case String.split(normalized, ".", parts: 2) do
+        _ when normalized == domain -> {:ok, nil, domain}
         [label, ^domain] -> {:ok, label, domain}
         _other -> false
       end
@@ -853,9 +857,9 @@ defmodule Pesque.Accounts.Users do
     end
   end
 
-  # The handle this server mints accounts under is `label.<handle_domain>`, so
-  # a handle that is not exactly that shape (a bare domain, a lookalike domain,
-  # a different depth) is one this server does not host. That is a different
+  # The handles this server mints accounts under are a configured bare domain
+  # or `label.<handle_domain>`, so a lookalike domain or a different depth is
+  # one this server does not host. That is a different
   # answer from "taken", and `:handle_not_under_domain` keeps the two apart: the
   # operator gets told which, instead of a single sentence guessing between
   # them. A label that fails the handle syntax is `:invalid_handle` for the same
@@ -873,7 +877,7 @@ defmodule Pesque.Accounts.Users do
     handle = String.downcase(String.trim(handle))
 
     with {:ok, label, _domain} <- split_local_handle(handle),
-         {:ok, username} <- Did.normalize_username(label) do
+         {:ok, username} <- normalize_account_label(label) do
       {:ok, %{mode: :multi, method: :plc, did: nil, handle: handle, username: username}}
     else
       {:error, _reason} -> {:error, :invalid_handle}
@@ -881,12 +885,15 @@ defmodule Pesque.Accounts.Users do
     end
   end
 
+  defp normalize_account_label(nil), do: {:ok, nil}
+  defp normalize_account_label(label), do: Did.normalize_username(label)
+
   defp multi_web_refusal(handle) when is_binary(handle) do
     # Validate the handle shape first so a malformed handle still answers
     # :invalid_handle / :handle_not_under_domain rather than the method refusal.
     case split_local_handle(handle) do
       {:ok, label, _domain} ->
-        case Did.normalize_username(label) do
+        case normalize_account_label(label) do
           {:ok, _username} -> {:error, :web_not_supported_under_multi}
           {:error, _reason} -> {:error, :invalid_handle}
         end

@@ -103,15 +103,12 @@ defmodule Pesque.ImportedHandleTest do
       assert user.username == String.split(handle, ".") |> hd()
     end
 
-    # The apex of the handle domain is not local under multi: the server
-    # mints `label.<domain>`, so the bare domain is a handle an account takes
-    # and proves by resolution, like any other.
-    test "under multi the bare handle domain is a foreign handle" do
+    test "under multi an imported account can claim the bare handle domain locally" do
       put_env(:handle_domain, "zeetech.io")
       did = did()
 
       put_env(:imported_handle_document, {:ok, document(did, ["at://zeetech.io"])})
-      put_env(:handle_resolver_dns, fn _name -> {:ok, ["did=" <> did]} end)
+      put_env(:handle_resolver_dns, fn _name -> flunk("a local handle used the network") end)
       put_env(:handle_resolver_http, fn _url -> flunk("the well-known endpoint was fetched") end)
 
       assert {:ok, user} =
