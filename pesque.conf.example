@@ -14,8 +14,8 @@ data_dir = /data
 # Use multi for multiple accounts or migration from another PDS.
 # mode = multi
 
-# Optional separate domain: alice.example.com.
-# handle_domain = example.com
+# Optional separate domains: alice.example.com or bob.example.net.
+# handle_domains = example.com, example.net
 
 # Optional relay announcements.
 # crawler = https://bsky.network

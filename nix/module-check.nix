@@ -21,7 +21,7 @@
           hostname = "pds.example.com";
           scheme = "https";
           mode = "multi";
-          handleDomain = "example.com";
+          handleDomains = ["example.com" "example.net"];
           settings.blob_upload_limit = "104857600";
         };
       }

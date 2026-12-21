@@ -76,7 +76,7 @@ defmodule PesqueWeb.Xrpc.SessionController do
   def describe_server(conn, _params) do
     json(conn, %{
       "did" => Identity.did(),
-      "availableUserDomains" => [Pesque.handle_domain()],
+      "availableUserDomains" => Pesque.handle_domains(),
       "inviteCodeRequired" => Pesque.registration() == :closed,
       "phoneVerificationRequired" => false,
       "blobUploadLimit" => Blob.max_bytes(),

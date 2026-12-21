@@ -90,6 +90,31 @@ defmodule Pesque.MultiAccountTest do
     assert key_files() == before
   end
 
+  test "accounts can use the same label under different configured domains" do
+    on_exit(fn -> Application.delete_env(:pesque, :handle_domains) end)
+    Application.put_env(:pesque, :handle_domains, ["localhost", "Example.COM"])
+    label = unique("shared")
+    handle = label <> ".example.com"
+
+    assert {:ok, user} =
+             Accounts.create_account(handle, unique("mail") <> "@example.com", @password)
+
+    assert {:ok, local} =
+             Accounts.create_account(
+               label <> ".localhost",
+               unique("mail") <> "@localhost",
+               @password
+             )
+
+    assert user.handle == handle
+    assert local.username == user.username
+    assert Accounts.resolve_handle(handle) == {:ok, user.did}
+    assert Accounts.resolve_handle(local.handle) == {:ok, local.did}
+    assert {:ok, document} = Accounts.did_document_for(user)
+    assert document["alsoKnownAs"] == ["at://" <> handle]
+    assert Accounts.did_document_for(label) == {:error, :not_found}
+  end
+
   # A handle the server does not host and a handle that is taken are two
   # different answers, and the operator acts on them differently: one is "pick
   # a name on the server's domain", the other is "pick another name".

@@ -82,7 +82,7 @@ defmodule Pesque.Cli.Explain do
     %{
       problem:
         gettext("that handle is not under this server's handle domain (%{domain})",
-          domain: Pesque.handle_domain()
+          domain: Enum.join(Pesque.handle_domains(), ", ")
         ),
       next:
         gettext("under multi a handle looks like <name>.%{domain}",

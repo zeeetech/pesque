@@ -221,12 +221,11 @@ defmodule Pesque.Accounts.Users do
   # proves like any other, and the server's own identity no longer holds it.
 
   defp local_handle?(handle) when is_binary(handle) do
-    domain = String.downcase(Pesque.handle_domain())
     normalized = handle |> String.trim() |> String.downcase()
 
     case Pesque.mode() do
-      :single -> normalized == domain
-      :multi -> String.ends_with?(normalized, "." <> domain)
+      :single -> normalized == Pesque.handle_domain()
+      :multi -> Enum.any?(Pesque.handle_domains(), &String.ends_with?(normalized, "." <> &1))
     end
   end
 
@@ -266,7 +265,7 @@ defmodule Pesque.Accounts.Users do
 
   def did_document_for(username) do
     with {:ok, username} <- Did.normalize_username(username),
-         %User{} = user <- Repo.get_by(User, username: username) do
+         [%User{} = user] <- Repo.all(from u in User, where: u.username == ^username) do
       {:ok, document(user)}
     else
       _ -> {:error, :not_found}
@@ -617,18 +616,28 @@ defmodule Pesque.Accounts.Users do
   # offering; a foreign handle is registered as-is or not at all.
 
   defp local_label(handle) when is_binary(handle) do
-    normalized = handle |> String.trim() |> String.downcase()
-    domain = String.downcase(Pesque.handle_domain())
-
-    with [label, ^domain] <- String.split(normalized, ".", parts: 2),
+    with {:ok, label, domain} <- split_local_handle(handle),
          {:ok, _username} <- Did.normalize_username(label) do
       {:ok, label, domain}
-    else
-      _ -> :error
     end
   end
 
   defp local_label(_handle), do: :error
+
+  defp split_local_handle(handle) when is_binary(handle) do
+    normalized = handle |> String.trim() |> String.downcase()
+
+    Pesque.handle_domains()
+    |> Enum.sort_by(&String.length/1, :desc)
+    |> Enum.find_value(:error, fn domain ->
+      case String.split(normalized, ".", parts: 2) do
+        [label, ^domain] -> {:ok, label, domain}
+        _other -> false
+      end
+    end)
+  end
+
+  defp split_local_handle(_handle), do: :error
 
   defp candidates(label, domain, email) do
     email_candidates(email, domain) ++ numbered(label, domain) ++ suffixed(label, domain)
@@ -862,9 +871,8 @@ defmodule Pesque.Accounts.Users do
 
   defp multi_account(handle, :plc) do
     handle = String.downcase(String.trim(handle))
-    domain = String.downcase(Pesque.handle_domain())
 
-    with [label, ^domain] <- String.split(handle, ".", parts: 2),
+    with {:ok, label, _domain} <- split_local_handle(handle),
          {:ok, username} <- Did.normalize_username(label) do
       {:ok, %{mode: :multi, method: :plc, did: nil, handle: handle, username: username}}
     else
@@ -876,11 +884,8 @@ defmodule Pesque.Accounts.Users do
   defp multi_web_refusal(handle) when is_binary(handle) do
     # Validate the handle shape first so a malformed handle still answers
     # :invalid_handle / :handle_not_under_domain rather than the method refusal.
-    handle = String.downcase(String.trim(handle))
-    domain = String.downcase(Pesque.handle_domain())
-
-    case String.split(handle, ".", parts: 2) do
-      [label, ^domain] ->
+    case split_local_handle(handle) do
+      {:ok, label, _domain} ->
         case Did.normalize_username(label) do
           {:ok, _username} -> {:error, :web_not_supported_under_multi}
           {:error, _reason} -> {:error, :invalid_handle}
@@ -1059,13 +1064,12 @@ defmodule Pesque.Accounts.Users do
     end
   end
 
-  # A lost handle race surfaces as a unique violation on handle, username or
-  # did rather than on email. All three mean the same thing to the operator:
-  # the name is taken, so the answer is :handle_not_available, not the
-  # catch-all :missing_fields.
+  # A lost handle race surfaces as a unique violation on handle or did rather
+  # than on email. Usernames repeat legitimately across different domains;
+  # the full handle is the unique name.
 
   defp handle_taken?(changeset) do
-    Enum.any?([:handle, :username, :did], fn field ->
+    Enum.any?([:handle, :did], fn field ->
       case Keyword.get(changeset.errors, field) do
         {_msg, opts} when is_list(opts) -> opts[:constraint] == :unique
         _ -> false

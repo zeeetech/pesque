@@ -47,7 +47,6 @@ defmodule Pesque.Accounts.User do
     |> validate_required([:did, :handle, :email, :password_hash])
     |> unique_constraint(:did)
     |> unique_constraint(:handle)
-    |> unique_constraint(:username)
     |> unique_constraint(:email)
   end
 

@@ -5,7 +5,7 @@
 # through Docker's bridge network:
 #   trusted_proxies = 127.0.0.1, ::1, 172.16.0.0/12
 #
-# Point DNS for your hostname (and *.hostname or handle_domain in multi mode)
+# Point DNS for your hostname (and *.hostname or every handle_domains entry in multi mode)
 # at this host before starting Caddy.
 
 {

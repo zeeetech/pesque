@@ -106,7 +106,7 @@ defmodule Pesque.Cli.Status do
       server: %{
         did: Identity.did(),
         hostname: Pesque.hostname(),
-        handle_domain: Pesque.handle_domain(),
+        handle_domain: Enum.join(Pesque.handle_domains(), ", "),
         mode: Pesque.mode(),
         registration: Pesque.registration(),
         version: Pesque.version()

@@ -36,7 +36,7 @@ defmodule PesqueWeb.SignupHTML do
         <label for="handle">#{gettext("your name")}</label>
         <div class="row">
           <input id="handle" name="handle" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" value="#{escape(assigns[:handle] || "")}" required>
-          <span class="suffix">.#{escape(assigns.handle_domain)}</span>
+          #{domain_field(assigns)}
         </div>
         <p class="hint">#{gettext("Letters, numbers and hyphen. This is the name people use to find you.")}</p>
       </div>
@@ -55,6 +55,22 @@ defmodule PesqueWeb.SignupHTML do
       </div>
     </form>
     """
+  end
+
+  defp domain_field(%{handle_domains: [_domain]} = assigns) do
+    ~s(<span class="suffix">.#{escape(assigns.handle_domain)}</span>)
+  end
+
+  defp domain_field(assigns) do
+    selected = assigns[:handle_domain] || assigns.handle_domain
+
+    options =
+      Enum.map_join(assigns.handle_domains, fn domain ->
+        selected = if domain == selected, do: " selected", else: ""
+        ~s(<option value="#{escape(domain)}"#{selected}>.#{escape(domain)}</option>)
+      end)
+
+    ~s(<select id="handle_domain" name="handle_domain" aria-label="#{gettext("handles")}">#{options}</select>)
   end
 
   @doc "The confirmation a created account lands on."

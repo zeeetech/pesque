@@ -95,23 +95,34 @@ defmodule PesqueWeb.SignupController do
     end
   end
 
-  # The form takes the label, not the whole handle: the domain is the server's
-  # and is shown beside the field, so a person types the one part that is
-  # theirs. The label is normalized by the same function the domain uses, so
-  # the two cannot disagree about what a name may be.
-  defp handle(%{"handle" => label}) when is_binary(label) do
-    case Did.normalize_username(label) do
-      {:ok, username} -> {:ok, username <> "." <> Pesque.handle_domain()}
-      {:error, _reason} -> {:error, :invalid_handle}
+  # The form takes the label and, when the server has more than one, a chosen
+  # domain. A posted domain still has to be configured: the select is a UI
+  # convenience, not authority over which handles this server may mint.
+  defp handle(%{"handle" => label} = params) when is_binary(label) do
+    domain = Map.get(params, "handle_domain")
+
+    case {Did.normalize_username(label), handle_domain(domain)} do
+      {{:ok, username}, {:ok, domain}} -> {:ok, username <> "." <> domain}
+      _invalid -> {:error, :invalid_handle}
     end
   end
 
   defp handle(_params), do: {:error, :invalid_handle}
 
+  defp handle_domain(nil), do: {:ok, Pesque.handle_domain()}
+
+  defp handle_domain(domain) when is_binary(domain) do
+    domain = domain |> String.trim() |> String.downcase()
+    if domain in Pesque.handle_domains(), do: {:ok, domain}, else: {:error, :invalid_handle}
+  end
+
+  defp handle_domain(_domain), do: {:error, :invalid_handle}
+
   defp typed(params, reason) do
     %{
       invite_code: params["invite_code"],
       handle: params["handle"],
+      handle_domain: params["handle_domain"],
       email: params["email"],
       error: reason
     }
@@ -133,7 +144,8 @@ defmodule PesqueWeb.SignupController do
     assigns =
       Map.merge(assigns, %{
         registration: Pesque.registration(),
-        handle_domain: Pesque.handle_domain()
+        handle_domain: Pesque.handle_domain(),
+        handle_domains: Pesque.handle_domains()
       })
 
     render_page(conn, SignupHTML.form(assigns), gettext("create account"))

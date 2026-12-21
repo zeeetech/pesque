@@ -44,6 +44,14 @@ defmodule Pesque do
   def handle_domain,
     do: Application.get_env(:pesque, :handle_domain, hostname()) |> String.downcase()
 
+  @doc "All domains accounts can get handles under, lowercased and in configured order."
+  def handle_domains do
+    case Application.get_env(:pesque, :handle_domains) do
+      domains when is_list(domains) and domains != [] -> Enum.map(domains, &String.downcase/1)
+      _missing -> [handle_domain()]
+    end
+  end
+
   @doc """
   Whether the configured hostname is an IP literal rather than a DNS name.
 

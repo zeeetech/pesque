@@ -19,6 +19,7 @@ defmodule Pesque.Config do
           data_dir: Path.t(),
           mode: :single | :multi,
           handle_domain: String.t(),
+          handle_domains: list(String.t()),
           registration: :open | :closed,
           crawler: list(URI.t()),
           plc_directory: URI.t(),
@@ -62,8 +63,8 @@ defmodule Pesque.Config do
   # Use multi for multiple accounts or migration from another PDS.
   # mode = multi
 
-  # Optional separate domain: alice.example.com.
-  # handle_domain = example.com
+  # Optional separate domains: alice.example.com or bob.example.net.
+  # handle_domains = example.com, example.net
 
   # Optional relay announcements.
   # crawler = https://bsky.network
@@ -75,7 +76,7 @@ defmodule Pesque.Config do
 
   @required ~w(url_scheme hostname port data_dir)a
 
-  @fields ~w(mode handle_domain registration crawler plc_directory lexicon_aggregator blob_upload_limit repo_import_limit sync_blocks_limit firehose_replay_limit firehose_pending_frame_limit firehose_pending_byte_limit firehose_connection_rate_limit firehose_ip_connection_limit firehose_global_connection_limit proxy_timeout proxy_response_limit admin_dids privacy_policy_url terms_of_service_url trusted_proxies)a ++
+  @fields ~w(mode handle_domain handle_domains registration crawler plc_directory lexicon_aggregator blob_upload_limit repo_import_limit sync_blocks_limit firehose_replay_limit firehose_pending_frame_limit firehose_pending_byte_limit firehose_connection_rate_limit firehose_ip_connection_limit firehose_global_connection_limit proxy_timeout proxy_response_limit admin_dids privacy_policy_url terms_of_service_url trusted_proxies)a ++
             @required
 
   @keys Enum.map(@fields, &to_string/1)
@@ -87,6 +88,7 @@ defmodule Pesque.Config do
     field :data_dir, :string
     field :mode, Ecto.Enum, values: ~w(single multi)a, default: :single
     field :handle_domain, :string
+    field :handle_domains, {:array, :string}
     field :registration, Ecto.Enum, values: ~w(open closed)a, default: :closed
     field :crawler, {:array, __MODULE__.URI}, default: []
     field :plc_directory, __MODULE__.URI, default: "https://plc.directory"
@@ -205,6 +207,7 @@ defmodule Pesque.Config do
       public_url: origin(settings),
       mode: settings.mode,
       handle_domain: host(settings.handle_domain),
+      handle_domains: Enum.map(settings.handle_domains, &host/1),
       registration: settings.registration,
       crawler: Enum.map(settings.crawler, &url/1),
       plc_directory: url(settings.plc_directory),
@@ -232,6 +235,7 @@ defmodule Pesque.Config do
       file
       |> Map.new(fn {key, {value, _line}} -> {key, value} end)
       |> split_list("crawler")
+      |> split_list("handle_domains")
       |> split_list("admin_dids")
       |> split_list("trusted_proxies")
 
@@ -289,6 +293,7 @@ defmodule Pesque.Config do
       port: settings.port,
       mode: settings.mode,
       handle_domain: host(settings.handle_domain),
+      handle_domains: Enum.map(settings.handle_domains, &host/1),
       registration: settings.registration,
       plc_directory: url(settings.plc_directory),
       lexicon_aggregator: url(settings.lexicon_aggregator),
@@ -362,8 +367,10 @@ defmodule Pesque.Config do
     |> cast(attrs, @fields)
     |> update_change(:hostname, &normalize_host/1)
     |> update_change(:handle_domain, &normalize_host/1)
+    |> update_change(:handle_domains, &normalize_hosts/1)
     |> validate_change(:hostname, &validate_host/2)
     |> validate_change(:handle_domain, &validate_host/2)
+    |> validate_change(:handle_domains, &validate_hosts/2)
     |> update_change(:lexicon_aggregator, &empty_to_nil/1)
     |> validate_required(@required)
     |> validate_number(:port,
@@ -387,7 +394,7 @@ defmodule Pesque.Config do
       _, %URI{scheme: "https"} -> []
       _, _ -> [@lexicon_expectation]
     end)
-    |> maybe_put_handle_domain()
+    |> maybe_put_handle_domains()
   end
 
   defp empty_to_nil(%URI{scheme: nil, host: nil, path: path}) when path in [nil, ""], do: nil
@@ -408,16 +415,38 @@ defmodule Pesque.Config do
     end
   end
 
-  defp maybe_put_handle_domain(%{valid?: false} = changeset), do: changeset
+  defp normalize_hosts(hosts) do
+    hosts |> Enum.map(&(normalize_host(&1) |> String.downcase())) |> Enum.uniq()
+  end
 
-  defp maybe_put_handle_domain(%Ecto.Changeset{} = changeset) do
+  defp validate_hosts(field, hosts) do
+    case hosts do
+      [] -> [{field, "must contain at least one domain"}]
+      hosts -> Enum.flat_map(hosts, &validate_host(field, &1))
+    end
+  end
+
+  defp maybe_put_handle_domains(%{valid?: false} = changeset), do: changeset
+
+  defp maybe_put_handle_domains(%Ecto.Changeset{} = changeset) do
     hostname = get_change(changeset, :hostname)
     handle_domain = get_change(changeset, :handle_domain)
+    handle_domains = get_change(changeset, :handle_domains)
 
-    if is_nil(handle_domain) do
-      put_change(changeset, :handle_domain, hostname)
-    else
-      changeset
+    cond do
+      is_list(handle_domains) and not is_nil(handle_domain) ->
+        add_error(changeset, :handle_domains, "cannot be combined with handle_domain")
+
+      is_list(handle_domains) ->
+        put_change(changeset, :handle_domain, hd(handle_domains))
+
+      is_binary(handle_domain) ->
+        put_change(changeset, :handle_domains, [handle_domain])
+
+      true ->
+        changeset
+        |> put_change(:handle_domain, hostname)
+        |> put_change(:handle_domains, [hostname])
     end
   end
 

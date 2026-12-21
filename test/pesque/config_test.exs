@@ -64,6 +64,7 @@ defmodule Pesque.ConfigTest do
       assert settings.mode == :single
       assert settings.registration == :closed
       assert settings.handle_domain == "pds.example.com"
+      assert settings.handle_domains == ["pds.example.com"]
       assert settings.crawler == []
       assert settings.admin_dids == []
       assert settings.repo_import_limit == 52_428_800
@@ -327,6 +328,65 @@ defmodule Pesque.ConfigTest do
       assert {:ok, settings} = Config.effective(path)
       assert settings.hostname == "pds.example.com"
       assert settings.handle_domain == "handles.example.com"
+      assert settings.handle_domains == ["handles.example.com"]
+    end
+
+    test "reads multiple handle domains and keeps the first as the primary" do
+      path =
+        file("""
+        url_scheme = https
+        hostname = pds.example.com
+        handle_domains = Example.COM, https://handles.example.net/path, example.com
+        port = 4000
+        data_dir = /data
+        """)
+
+      assert {:ok, settings} = Config.effective(path)
+      assert settings.handle_domain == "example.com"
+      assert settings.handle_domains == ["example.com", "handles.example.net"]
+      assert Config.source_config!(path)[:handle_domain] == "example.com"
+
+      assert Config.source_config!(path)[:handle_domains] == [
+               "example.com",
+               "handles.example.net"
+             ]
+    end
+
+    test "the legacy handle_domain populates the domain list" do
+      path =
+        file("""
+        url_scheme = https
+        hostname = pds.example.com
+        handle_domain = handles.example.com
+        port = 4000
+        data_dir = /data
+        """)
+
+      assert {:ok, settings} = Config.effective(path)
+      assert settings.handle_domains == ["handles.example.com"]
+    end
+
+    test "refuses ambiguous or empty handle domain configuration" do
+      for setting <- [
+            "handle_domain = one.example.com\nhandle_domains = two.example.com",
+            "handle_domains ="
+          ] do
+        path =
+          file("""
+          url_scheme = https
+          hostname = pds.example.com
+          #{setting}
+          port = 4000
+          data_dir = /data
+          """)
+
+        if setting == "handle_domains =" do
+          assert {:error, {:missing_value, 3}} = Config.parse(File.read!(path))
+        else
+          assert {:error, errors} = Config.effective(path)
+          assert errors.handle_domains =~ "cannot be combined"
+        end
+      end
     end
 
     test "rejects a hostname the previous URI type could not cast" do

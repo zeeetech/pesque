@@ -57,6 +57,42 @@ defmodule PesqueWeb.SignupTest do
     assert conn.resp_body =~ ~s(value="ABCD1234")
   end
 
+  test "a server with multiple domains offers them and creates under the selected one" do
+    on_exit(fn -> Application.delete_env(:pesque, :handle_domains) end)
+    Application.put_env(:pesque, :handle_domains, ["localhost", "example.com"])
+
+    conn = get_page("/signup")
+    assert conn.resp_body =~ ~s(<select id="handle_domain")
+    assert conn.resp_body =~ ~s(<option value="example.com")
+
+    conn =
+      post_form(%{
+        "invite_code" => invite_code(),
+        "handle" => "secondary",
+        "handle_domain" => "example.com",
+        "email" => "secondary@example.com",
+        "password" => @password
+      })
+
+    assert conn.status == 302
+    assert {:ok, _did} = Accounts.resolve_handle("secondary.example.com")
+  end
+
+  test "the signup does not mint a domain that was not configured" do
+    conn =
+      post_form(%{
+        "invite_code" => invite_code(),
+        "handle" => "intruder",
+        "handle_domain" => "evil.example",
+        "email" => "intruder@example.com",
+        "password" => @password
+      })
+
+    assert conn.status == 200
+    assert conn.resp_body =~ "Sem ponto"
+    assert Accounts.resolve_handle("intruder.evil.example") == {:error, :not_found}
+  end
+
   test "the page lets the form post to this origin and allows no script" do
     conn = get_page("/signup")
 

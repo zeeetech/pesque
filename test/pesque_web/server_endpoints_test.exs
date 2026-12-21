@@ -23,6 +23,14 @@ defmodule PesqueWeb.ServerEndpointsTest do
     assert body["availableUserDomains"] == [Pesque.handle_domain()]
   end
 
+  test "describeServer advertises every configured handle domain" do
+    on_exit(fn -> Application.delete_env(:pesque, :handle_domains) end)
+    Application.put_env(:pesque, :handle_domains, ["localhost", "Example.COM"])
+
+    body = read("/xrpc/com.atproto.server.describeServer")
+    assert body["availableUserDomains"] == ["localhost", "example.com"]
+  end
+
   # Invite code required means an operator has to be involved in making an
   # account, which is exactly what a closed registration means here. Reporting
   # it the other way invites a client to send people who then get turned away.

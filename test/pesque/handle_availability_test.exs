@@ -25,6 +25,19 @@ defmodule Pesque.HandleAvailabilityTest do
       assert Accounts.handle_available?(label() <> ".localhost")
     end
 
+    test "a free handle under any configured domain is available" do
+      put_domains(["localhost", "example.com", "nested.example.com"])
+      handle = label() <> ".example.com"
+
+      assert Accounts.handle_available?(handle)
+      assert Accounts.handle_available?(label() <> ".nested.example.com")
+
+      assert Enum.any?(
+               Accounts.handle_suggestions(handle),
+               &String.ends_with?(&1["handle"], ".example.com")
+             )
+    end
+
     test "a handle an account holds is not available" do
       refute Accounts.handle_available?(account().handle)
     end
@@ -113,5 +126,10 @@ defmodule Pesque.HandleAvailabilityTest do
     previous = Application.get_env(:pesque, :mode)
     on_exit(fn -> Application.put_env(:pesque, :mode, previous) end)
     Application.put_env(:pesque, :mode, mode)
+  end
+
+  defp put_domains(domains) do
+    on_exit(fn -> Application.delete_env(:pesque, :handle_domains) end)
+    Application.put_env(:pesque, :handle_domains, domains)
   end
 end

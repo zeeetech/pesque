@@ -85,7 +85,7 @@ The flake module runs the same pinned image under systemd, generates `pesque.con
     scheme = "https";
     hostname = "pds.example.com";
     mode = "multi";
-    handleDomain = "example.com";
+    handleDomains = ["example.com" "example.net"];
     crawler = [ "https://bsky.network" ];
     settings = {
       blob_upload_limit = "104857600";
@@ -94,7 +94,7 @@ The flake module runs the same pinned image under systemd, generates `pesque.con
 }
 ```
 
-Set an explicit image tag or digest; `latest` is refused. `scheme`, `hostname`, `mode`, `handleDomain`, `registration` and `crawler` become configuration keys; `settings` passes other Pesque settings through, including limits, legal links, `admin_dids` and `trusted_proxies`. Set `crawler` to relay base URLs to announce the server at boot. Run `sudo pesque doctor` as a federation preflight.
+Set an explicit image tag or digest; `latest` is refused. `scheme`, `hostname`, `mode`, `handleDomains`, `registration` and `crawler` become configuration keys; `handleDomain` remains available for one domain. `settings` passes other Pesque settings through, including limits, legal links, `admin_dids` and `trusted_proxies`. Set `crawler` to relay base URLs to announce the server at boot. Run `sudo pesque doctor` as a federation preflight.
 
 `services.beam.containers` (from `beam-overlay`) owns the image, UID/GID, storage, published port and systemd lifecycle. Docker is enabled by default. `port` is the container and host port, not the public port. With a public hostname, the origin uses the scheme's default port, so a proxy on 443 forwarding to port 4000 advertises `https://pds.example.com`. A loopback or private hostname includes the port.
 
@@ -132,7 +132,7 @@ Startup does not create state. `mix setup` fetches dependencies, runs `mix pesqu
 
 Federation requires HTTPS. Rate limits read `x-forwarded-for` only from peers listed in `trusted_proxies` (default: `127.0.0.1, ::1`). When running a reverse proxy in another container or host—such as the opt-in Compose `caddy` profile—add its IP or subnet (for example `trusted_proxies = 127.0.0.1, ::1, 172.16.0.0/12`). See [rate limits](operations.md#rate-limits-and-proxy).
 
-In `multi`, handles use subdomains. Caddy can issue certificates on demand and check each requested name against Pesque before issuance. `GET /xrpc/_tls-check?domain=<name>` returns 200 for the server hostname and hosted handles, otherwise 403. This endpoint is public by design, reveals only whether a name is hosted and uses the read budget. Point the hostname and wildcard DNS (plus any separate `handle_domain`) at the server.
+In `multi`, handles use subdomains. Caddy can issue certificates on demand and check each requested name against Pesque before issuance. `GET /xrpc/_tls-check?domain=<name>` returns 200 for the server hostname and hosted handles, otherwise 403. This endpoint is public by design, reveals only whether a name is hosted and uses the read budget. Point the hostname and wildcard DNS for every configured handle domain at the server.
 
 Docker Compose ships this setup as an opt-in profile (`Caddyfile.example`, started with `docker compose --profile caddy up --detach --wait`). For a standalone host Caddy forwarding to `127.0.0.1:4000`, use:
 
@@ -152,7 +152,7 @@ pds.example.com, *.pds.example.com {
 }
 ```
 
-nginx needs HTTP/1.1, `Upgrade`/`Connection` headers, `proxy_read_timeout 3600s` and `proxy_buffering off` for the long-lived firehose. Define `$connection_upgrade` with a `map` in the `http` block. nginx does not issue certificates on demand; `multi` needs wildcard DNS and a certificate covering `*.<hostname>`.
+nginx needs HTTP/1.1, `Upgrade`/`Connection` headers, `proxy_read_timeout 3600s` and `proxy_buffering off` for the long-lived firehose. Define `$connection_upgrade` with a `map` in the `http` block. nginx does not issue certificates on demand; `multi` needs wildcard DNS and a certificate covering every configured handle domain.
 
 ## Configuration
 
@@ -167,7 +167,7 @@ port = 4000
 data_dir = /data
 ```
 
-`hostname` and `url_scheme` define the public origin. `port` is the listener port; behind a proxy it is not advertised. For local development, use `url_scheme = http`, `hostname = localhost`, `port = 4000`, and `data_dir = data`. Unset `handle_domain` defaults to `hostname`; set it separately for handles such as `alice.example.com`. In `single`, it is also the account's handle.
+`hostname` and `url_scheme` define the public origin. `port` is the listener port; behind a proxy it is not advertised. For local development, use `url_scheme = http`, `hostname = localhost`, `port = 4000`, and `data_dir = data`. Unset handle domains default to `hostname`. Set `handle_domains = example.com, example.net` to mint handles such as `alice.example.com` and `bob.example.net`; the signup form offers a domain selector when more than one is configured. The legacy `handle_domain` configures one domain and cannot be combined with `handle_domains`. In `single`, the first domain is also the account's handle.
 
 | Key | Default | Purpose |
 | --- | --- | --- |
@@ -176,7 +176,8 @@ data_dir = /data
 | `port` | required | Listener port; public only for loopback/private hosts |
 | `data_dir` | required | Database, keys, blobs and secret |
 | `mode` | `single` | `single` or `multi`; see [mode](#requirements-and-mode) |
-| `handle_domain` | `hostname` | Domain for account handles |
+| `handle_domains` | `[hostname]` | Comma-separated domains for account handles |
+| `handle_domain` | `hostname` | Legacy single-domain alternative; mutually exclusive with `handle_domains` |
 | `registration` | `closed` | `open` allows signup; `closed` requires an invite |
 | `crawler` | empty | Comma-separated relay base URLs announced at boot |
 | `plc_directory` | `https://plc.directory` | Directory for newly minted `did:plc` accounts |
@@ -197,7 +198,7 @@ data_dir = /data
 | `terms_of_service_url` | empty | Terms page advertised by `describeServer`; unset omits it |
 | `trusted_proxies` | `127.0.0.1, ::1` | Comma-separated proxy IPs or CIDRs trusted for `X-Forwarded-For` |
 
-Do not change `hostname` on a server with accounts: `did:web` is bound to it. Changing `handle_domain` does not rewrite stored handles. Run `pesque config validate` after config edits or release swaps; it uses the provider's validation and prints effective values.
+Do not change `hostname` on a server with accounts: `did:web` is bound to it. Changing `handle_domain` or `handle_domains` does not rewrite stored handles. Run `pesque config validate` after config edits or release swaps; it uses the provider's validation and prints effective values.
 
 The release's `rel/vm.args.eex` favors low RAM for personal deployments: one scheduler of each type, aggressive carrier reclamation and full-sweep garbage collection. Production uses two SQLite connections with a 1 MiB page cache each. Raise these limits or relax the VM flags if larger repositories, more firehose consumers or heavier concurrency need more headroom.
 

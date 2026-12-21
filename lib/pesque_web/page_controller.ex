@@ -29,7 +29,7 @@ defmodule PesqueWeb.PageController do
     assigns = %{
       hostname: Pesque.hostname(),
       mode: Pesque.mode(),
-      handle_domain: Pesque.handle_domain(),
+      handle_domain: Enum.join(Pesque.handle_domains(), ", "),
       registration: Pesque.registration(),
       version: Pesque.version(),
       account: single_account()

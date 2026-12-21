@@ -26,7 +26,8 @@
       "mode = ${cfg.mode}"
       "registration = ${cfg.registration}"
     ]
-    ++ optional (cfg.handleDomain != null) "handle_domain = ${cfg.handleDomain}"
+    ++ optional (cfg.handleDomain != null && cfg.handleDomains == []) "handle_domain = ${cfg.handleDomain}"
+    ++ optional (cfg.handleDomains != []) "handle_domains = ${concatStringsSep "," cfg.handleDomains}"
     ++ optional (cfg.crawler != []) "crawler = ${concatStringsSep "," cfg.crawler}"
     ++ mapAttrsToList (key: value: "${key} = ${value}") cfg.settings;
 
@@ -39,6 +40,7 @@
     "data_dir"
     "mode"
     "handle_domain"
+    "handle_domains"
     "registration"
     "crawler"
   ];
@@ -125,6 +127,13 @@ in {
       description = "The domain accounts get handles under. Defaults to the public hostname.";
     };
 
+    handleDomains = mkOption {
+      type = types.listOf types.str;
+      default = [];
+      example = ["example.com" "example.net"];
+      description = "Domains accounts get handles under. Cannot be combined with handleDomain.";
+    };
+
     registration = mkOption {
       type = types.enum [
         "open"
@@ -151,7 +160,7 @@ in {
       description = ''
         Uncommon application settings, written verbatim to the generated
         pesque.conf. The keys the module owns (url_scheme, hostname, port,
-        data_dir, mode, handle_domain, registration and crawler) are refused
+        data_dir, mode, handle_domain, handle_domains, registration and crawler) are refused
         here. See the configuration reference in docs/installation.md.
       '';
     };
@@ -185,6 +194,10 @@ in {
         {
           assertion = collisions == [];
           message = "services.pesque.settings must not set module-owned keys: ${concatStringsSep ", " collisions}.";
+        }
+        {
+          assertion = cfg.handleDomain == null || cfg.handleDomains == [];
+          message = "services.pesque.handleDomain and handleDomains are mutually exclusive.";
         }
       ];
 
