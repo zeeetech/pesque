@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.0](https://github.com/zeeetech/pesque/compare/pesque-v1.18.1...pesque-v1.19.0) (2026-12-21)
+
+
+### Features
+
+* Support multiple handle domains ([c8305d2](https://github.com/zeeetech/pesque/commit/c8305d2c8b89ddbc2f605304301e0e3617e18ff4))
+
 ## [1.18.1](https://github.com/zeeetech/pesque/compare/pesque-v1.18.0...pesque-v1.18.1) (2026-12-20)
 
 
