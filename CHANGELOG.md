@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.1](https://github.com/zeeetech/pesque/compare/pesque-v1.19.0...pesque-v1.19.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* Allow accounts on bare handle domains ([72dc673](https://github.com/zeeetech/pesque/commit/72dc673f35da3df47cbb0ca95cc61db9020da174))
+
 ## [1.19.0](https://github.com/zeeetech/pesque/compare/pesque-v1.18.1...pesque-v1.19.0) (2026-12-21)
 
 
