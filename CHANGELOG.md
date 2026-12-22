@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.2](https://github.com/zeeetech/pesque/compare/pesque-v1.19.1...pesque-v1.19.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* Improve OAuth client interoperability ([1da463a](https://github.com/zeeetech/pesque/commit/1da463aa7eb5b21790c90062fe74199bdf6cb029))
+
 ## [1.19.1](https://github.com/zeeetech/pesque/compare/pesque-v1.19.0...pesque-v1.19.1) (2026-12-21)
 
 
