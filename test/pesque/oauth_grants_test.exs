@@ -189,6 +189,22 @@ defmodule Pesque.OAuth.GrantsTest do
     refute Grants.email_visible?(Grants.parse(""))
   end
 
+  test "account:status manage is permitted by full access and account:status?action=manage only" do
+    required = Permission.account_required(:status, :manage)
+
+    assert Grants.permits?(Grants.from_session_scope("com.atproto.access"), required)
+    assert Grants.permits?(Grants.parse("atproto account:status?action=manage"), required)
+
+    refute Grants.permits?(Grants.parse("atproto"), required)
+    refute Grants.permits?(Grants.parse("atproto account:status"), required)
+    refute Grants.permits?(Grants.parse("atproto transition:generic"), required)
+    refute Grants.permits?(Grants.parse("atproto account:repo?action=manage"), required)
+
+    read_required = Permission.account_required(:status, :read)
+    assert Grants.permits?(Grants.parse("atproto account:status"), read_required)
+    assert Grants.permits?(Grants.parse("atproto account:status?action=manage"), read_required)
+  end
+
   test "preferences answer to full access, the generic transition, and a named rpc" do
     for grants <- [
           Grants.from_session_scope("com.atproto.access"),

@@ -481,6 +481,32 @@ defmodule PesqueWeb.PermissionEnforcementTest do
              "this token does not grant account:repo?action=manage"
   end
 
+  # deactivateAccount / activateAccount: account:status?action=manage.
+
+  test "deactivateAccount and activateAccount pass to account:status manage and 403 to read-only",
+       ctx do
+    status_manage = oauth_token(ctx.user, "atproto account:status?action=manage")
+    status_read = oauth_token(ctx.user, "atproto account:status")
+
+    conn = authorized_post(status_read, "/xrpc/com.atproto.server.deactivateAccount", %{})
+    assert conn.status == 403
+
+    assert Client.json(conn)["message"] ==
+             "this token does not grant account:status?action=manage"
+
+    conn = authorized_post(status_read, "/xrpc/com.atproto.server.activateAccount", %{})
+    assert conn.status == 403
+
+    assert Client.json(conn)["message"] ==
+             "this token does not grant account:status?action=manage"
+
+    conn = authorized_post(status_manage, "/xrpc/com.atproto.server.deactivateAccount", %{})
+    assert conn.status == 200
+
+    conn = authorized_post(status_manage, "/xrpc/com.atproto.server.activateAccount", %{})
+    assert conn.status == 200
+  end
+
   # Preferences: the transitional grants, or an rpc naming the method.
 
   test "getPreferences passes to the generic transition and to a named rpc grant", ctx do
@@ -577,16 +603,16 @@ defmodule PesqueWeb.PermissionEnforcementTest do
 
   test "account management answers 403 to both app-password tiers", ctx do
     for sess <- [ctx.app_token, ctx.app_privileged_token],
-        path <- [
-          "/xrpc/com.atproto.server.requestAccountDelete",
-          "/xrpc/com.atproto.server.deactivateAccount"
+        {path, expected} <- [
+          {"/xrpc/com.atproto.server.requestAccountDelete",
+           "this token does not grant account management (the atproto scope)"},
+          {"/xrpc/com.atproto.server.deactivateAccount",
+           "this token does not grant account:status?action=manage"}
         ] do
       conn = xrpc_post(path, %{}, sess)
 
       assert conn.status == 403, path
-
-      assert Client.json(conn)["message"] ==
-               "this token does not grant account management (the atproto scope)"
+      assert Client.json(conn)["message"] == expected
     end
   end
 

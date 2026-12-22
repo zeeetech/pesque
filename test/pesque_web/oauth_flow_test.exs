@@ -42,7 +42,7 @@ defmodule PesqueWeb.OAuth.FlowTest do
       # approve/2 runs its own PAR, so its state is the one that comes back.
       assert granted.returned["state"] == granted.params["state"]
       assert granted.params["state"] != pushed.params["state"]
-      assert granted.returned["iss"] == Pesque.base_url() <> "/"
+      assert granted.returned["iss"] == Pesque.base_url()
       assert String.starts_with?(granted.location, pushed.params["redirect_uri"])
 
       conn =
@@ -225,7 +225,7 @@ defmodule PesqueWeb.OAuth.FlowTest do
     assert query["foo"] == "bar"
     assert query["code"] == pushed.code
     assert query["state"] == pushed.params["state"]
-    assert query["iss"] == Pesque.base_url() <> "/"
+    assert query["iss"] == Pesque.base_url()
   end
 
   test "fragment response mode returns the grant in the URI fragment", ctx do
@@ -237,7 +237,7 @@ defmodule PesqueWeb.OAuth.FlowTest do
     assert is_nil(location.query)
     assert returned["code"] == granted.code
     assert returned["state"] == granted.params["state"]
-    assert returned["iss"] == Pesque.base_url() <> "/"
+    assert returned["iss"] == Pesque.base_url()
   end
 
   describe "PKCE and the redirect" do
@@ -505,6 +505,73 @@ defmodule PesqueWeb.OAuth.FlowTest do
       nonce = Client.nonce_from(Client.par_rejected(ctx.key, params))
       assert Client.form_par(ctx.key, params, nonce).status == 200
     end
+
+    test "unsupported scopes from clients like Kimbia or Tangled are dropped at PAR", ctx do
+      declared =
+        "atproto repo:app.kimbia.adventure " <>
+          "space:space.for-my.circle?collection=space.for-my.activity&manage=create " <>
+          "account:*?action=manage blob:image/*"
+
+      client = Client.client_id(scope: declared)
+      granted = Client.approve(ctx.user, ctx.key, client_id: client, scope: declared)
+      tokens = tokens_for(ctx, granted)
+
+      assert tokens["scope"] == "atproto repo:app.kimbia.adventure blob:image/*"
+      assert {:ok, claims} = OAuth.verify_access_token(tokens["access_token"])
+      assert claims["scope"] == "atproto repo:app.kimbia.adventure blob:image/*"
+    end
+
+    test "large scope sets keep the wire JWT compact without a scope claim", ctx do
+      repo_scopes = Enum.map(1..35, &"repo:sh.tangled.record#{&1}?action=create&action=update")
+      rpc_scopes = Enum.map(1..20, &"rpc:sh.tangled.rpc#{&1}?aud=did:web:tangled.org%23knot")
+      declared = Enum.join(["atproto" | repo_scopes ++ rpc_scopes], " ")
+
+      # Use a discoverable client_id URL (like Tangled) rather than a loopback
+      # query-encoded client_id, so the client_id itself does not embed all 55 scopes.
+      client_id = "https://tangled.org/oauth/client-metadata.json"
+      redirect_uri = "https://tangled.org/oauth/callback"
+      request_uri = "urn:ietf:params:oauth:request_uri:" <> Client.state()
+      pkce = Client.pkce()
+
+      Pesque.Repo.insert!(%Pesque.OAuth.Request{
+        request_uri_hash: Pesque.OAuth.Request.hash(request_uri),
+        client_id: client_id,
+        redirect_uri: redirect_uri,
+        state: Client.state(),
+        scope: declared,
+        code_challenge: pkce.challenge,
+        code_challenge_method: "S256",
+        dpop_jkt: Client.dpop_key_jkt(ctx.key),
+        expires_at: DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.add(300, :second)
+      })
+
+      conn = Client.decide(request_uri, client_id, ctx.user.handle)
+      assert conn.status == 302
+      location = conn |> get_resp_header("location") |> hd()
+      code = URI.decode_query(URI.parse(location).query)["code"]
+
+      assert {:ok, tokens} =
+               OAuth.exchange_code(
+                 %{
+                   "client_id" => client_id,
+                   "code" => code,
+                   "code_verifier" => pkce.verifier,
+                   "redirect_uri" => redirect_uri
+                 },
+                 Client.dpop_key_jkt(ctx.key)
+               )
+
+      assert byte_size(tokens["access_token"]) < 1024
+      assert tokens["scope"] == declared
+
+      [_header, payload_b64, _sig] = String.split(tokens["access_token"], ".")
+      wire_claims = payload_b64 |> Base.url_decode64!(padding: false) |> JSON.decode!()
+      refute Map.has_key?(wire_claims, "scope")
+
+      assert {:ok, verified} = OAuth.verify_access_token(tokens["access_token"])
+      assert verified["scope"] == declared
+      assert length(String.split(verified["grants"])) == 55
+    end
   end
 
   describe "the consent page" do
@@ -591,6 +658,49 @@ defmodule PesqueWeb.OAuth.FlowTest do
       granted = returned(ctx, conn, pushed)
 
       assert exchanged_scope(ctx, granted) == "atproto transition:generic"
+    end
+
+    test "large scope lists group repo and rpc permissions under native details disclosures",
+         ctx do
+      scopes = [
+        "atproto",
+        "repo:sh.tangled.repo",
+        "repo:sh.tangled.issue",
+        "repo:sh.tangled.pull",
+        "repo:sh.tangled.star",
+        "rpc:sh.tangled.a?aud=did:web:tangled.org%23knot",
+        "rpc:sh.tangled.b?aud=did:web:tangled.org%23knot",
+        "blob:image/*"
+      ]
+
+      scope = Enum.join(scopes, " ")
+      client = Client.client_id(scope: scope)
+      pushed = Client.par(ctx.key, client_id: client, scope: scope)
+      page = Client.authorize_page(pushed.request_uri, pushed.params["client_id"], "en")
+
+      assert page.status == 200
+
+      assert page.resp_body =~
+               ~s{<li class="scope-group"><details><summary>Repository records (4 permissions)</summary>}
+
+      assert page.resp_body =~
+               ~s{<li class="scope-group"><details><summary>Service calls on did:web:tangled.org#knot (2 permissions)</summary>}
+
+      assert page.resp_body =~ ~s{name="scopes[]" value="repo:sh.tangled.star" checked}
+
+      assert page.resp_body =~
+               ~s{name="scopes[]" value="rpc:sh.tangled.b?aud=did:web:tangled.org%23knot" checked}
+
+      # Submitting a subset of checkboxes from inside the grouped disclosures still narrows the grant.
+      conn =
+        Client.decide_scopes(pushed.request_uri, pushed.params["client_id"], ctx.user.handle, [
+          "repo:sh.tangled.repo",
+          "blob:image/*"
+        ])
+
+      assert conn.status == 302
+      granted = returned(ctx, conn, pushed)
+      assert exchanged_scope(ctx, granted) == "atproto repo:sh.tangled.repo blob:image/*"
     end
 
     defp returned(_ctx, conn, pushed) do

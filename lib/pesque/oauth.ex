@@ -39,16 +39,15 @@ defmodule Pesque.OAuth do
 
   @doc "The AS metadata document, served at the well-known path."
   def metadata do
-    issuer = issuer()
-    base_url = Pesque.base_url()
+    issuer = Pesque.base_url()
 
     %{
       "issuer" => issuer,
-      "authorization_endpoint" => base_url <> "/oauth/authorize",
-      "token_endpoint" => base_url <> "/oauth/token",
-      "revocation_endpoint" => base_url <> "/oauth/revoke",
-      "pushed_authorization_request_endpoint" => base_url <> "/oauth/par",
-      "jwks_uri" => base_url <> "/oauth/jwks.json",
+      "authorization_endpoint" => issuer <> "/oauth/authorize",
+      "token_endpoint" => issuer <> "/oauth/token",
+      "revocation_endpoint" => issuer <> "/oauth/revoke",
+      "pushed_authorization_request_endpoint" => issuer <> "/oauth/par",
+      "jwks_uri" => issuer <> "/oauth/jwks.json",
       "response_types_supported" => ["code"],
       "response_modes_supported" => ["query", "fragment"],
       "grant_types_supported" => ["authorization_code", "refresh_token"],
@@ -68,15 +67,12 @@ defmodule Pesque.OAuth do
   @doc "The resource server metadata document, which points at this AS."
   def resource_metadata do
     %{
-      "resource" => issuer(),
-      "authorization_servers" => [issuer()],
-      "bearer_methods_supported" => ["DPoP"],
+      "resource" => Pesque.base_url(),
+      "authorization_servers" => [Pesque.base_url()],
+      "bearer_methods_supported" => ["header"],
       "scopes_supported" => Scopes.supported()
     }
   end
-
-  @doc "The canonical OAuth issuer identifier, serialized as an origin URL."
-  def issuer, do: Pesque.base_url() <> "/"
 
   @doc """
   Validates and stores a pushed authorization request.
@@ -168,7 +164,7 @@ defmodule Pesque.OAuth do
          redirect_uri: row.redirect_uri,
          state: row.state,
          code: code,
-         issuer: issuer(),
+         issuer: Pesque.base_url(),
          response_mode: row.response_mode
        }}
     end
@@ -433,7 +429,7 @@ defmodule Pesque.OAuth do
          "JWT" <- header["typ"],
          %{pub: pub} <- Keys.keypair(),
          true <- Jwt.verify_es256(input, signature, pub),
-         true <- claims["iss"] in [Pesque.base_url(), issuer()],
+         true <- claims["iss"] == Pesque.base_url(),
          true <- is_integer(claims["exp"]) and claims["exp"] > System.system_time(:second),
          {:ok, row} <- live_token(claims["jti"]),
          true <-
@@ -489,14 +485,17 @@ defmodule Pesque.OAuth do
       jti = "tok-" <> random(16)
       refresh = "ref-" <> random(32)
 
+      # Keep the wire JWT compact: `scope` and expanded `grants` live on the
+      # database row and are restored by `verify_access_token/1`. Clients with
+      # dozens of granular scopes (e.g. Tangled's 88 scopes) would otherwise
+      # mint multi-kilobyte `Authorization: DPoP ...` headers.
       claims = %{
-        "iss" => issuer(),
+        "iss" => Pesque.base_url(),
         "sub" => did,
         "aud" => did,
         "jti" => jti,
         "iat" => now,
         "exp" => now + @access_ttl_seconds,
-        "scope" => scope,
         "client_id" => client_id,
         "cnf" => %{"jkt" => jkt}
       }

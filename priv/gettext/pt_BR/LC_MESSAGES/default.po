@@ -151,42 +151,42 @@ msgstr "ver no bluesky"
 msgid "what is atproto?"
 msgstr "o que é atproto?"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:210
+#: lib/pesque_web/oauth/authorization_controller.ex:222
 #, elixir-autogen, elixir-format
 msgid "Authorize"
 msgstr "Autorizar"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:211
+#: lib/pesque_web/oauth/authorization_controller.ex:223
 #, elixir-autogen, elixir-format
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:202
+#: lib/pesque_web/oauth/authorization_controller.ex:214
 #, elixir-autogen, elixir-format
 msgid "Handle or email"
 msgstr "Handle ou email"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:206
+#: lib/pesque_web/oauth/authorization_controller.ex:218
 #, elixir-autogen, elixir-format
 msgid "Password"
 msgstr "Senha"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:194
+#: lib/pesque_web/oauth/authorization_controller.ex:206
 #, elixir-autogen, elixir-format
 msgid "This application is asking to act as you with these scopes:"
 msgstr "Esta aplicação quer agir como você com estes escopos:"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:272
+#: lib/pesque_web/oauth/authorization_controller.ex:375
 #, elixir-autogen, elixir-format
 msgid "What this set grants"
 msgstr "O que este conjunto concede"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:193
+#: lib/pesque_web/oauth/authorization_controller.ex:205
 #, elixir-autogen, elixir-format
 msgid "authorize"
 msgstr "autorizar"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:168
+#: lib/pesque_web/oauth/authorization_controller.ex:180
 #, elixir-autogen, elixir-format
 msgid "sign in to authorize"
 msgstr "entrar para autorizar"
@@ -1052,3 +1052,24 @@ msgstr "nó ativo"
 #, elixir-autogen, elixir-format
 msgid "under multi a handle is %{domain} or looks like <name>.%{domain}"
 msgstr "no modo multi, um handle é %{domain} ou tem a forma <name>.%{domain}"
+
+#: lib/pesque_web/oauth/authorization_controller.ex:300
+#, elixir-autogen, elixir-format
+msgid "Repository records (%{count} permission)"
+msgid_plural "Repository records (%{count} permissions)"
+msgstr[0] "Registros do repositório (%{count} permissão)"
+msgstr[1] "Registros do repositório (%{count} permissões)"
+
+#: lib/pesque_web/oauth/authorization_controller.ex:318
+#, elixir-autogen, elixir-format
+msgid "Service calls on %{aud} (%{count} permission)"
+msgid_plural "Service calls on %{aud} (%{count} permissions)"
+msgstr[0] "Chamadas de serviço em %{aud} (%{count} permissão)"
+msgstr[1] "Chamadas de serviço em %{aud} (%{count} permissões)"
+
+#: lib/pesque_web/oauth/authorization_controller.ex:309
+#, elixir-autogen, elixir-format
+msgid "Service calls on any service (%{count} permission)"
+msgid_plural "Service calls on any service (%{count} permissions)"
+msgstr[0] "Chamadas de serviço em qualquer serviço (%{count} permissão)"
+msgstr[1] "Chamadas de serviço em qualquer serviço (%{count} permissões)"

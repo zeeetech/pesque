@@ -226,29 +226,120 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
     """
   end
 
+  @group_threshold 4
+  @rpc_group_threshold_when_large 2
+  @large_scope_count 8
+
   defp scope_items(scope, lang) do
-    scope
-    |> String.split(" ", trim: true)
-    |> Enum.uniq()
-    |> Enum.map_join("\n", &scope_item(&1, lang))
+    entries =
+      scope
+      |> String.split(" ", trim: true)
+      |> Enum.uniq()
+      |> Enum.map(&{&1, Permission.parse_scope(&1)})
+
+    groups = collapsible_groups(entries)
+
+    entries
+    |> Enum.reduce({[], MapSet.new()}, fn entry, {acc, emitted} ->
+      case group_key(entry) do
+        nil ->
+          {[render_entry(entry, lang) | acc], emitted}
+
+        key ->
+          case Map.fetch(groups, key) do
+            {:ok, group_entries} ->
+              if MapSet.member?(emitted, key) do
+                {acc, emitted}
+              else
+                {[render_group(key, group_entries) | acc], MapSet.put(emitted, key)}
+              end
+
+            :error ->
+              {[render_entry(entry, lang) | acc], emitted}
+          end
+      end
+    end)
+    |> elem(0)
+    |> Enum.reverse()
+    |> Enum.join("\n")
   end
 
-  defp scope_item(scope, lang) do
-    case Permission.parse_scope(scope) do
-      {:ok, %Permission{resource: :atproto} = permission} ->
-        "<li>#{escape(Permission.describe(permission))}</li>"
+  defp collapsible_groups(entries) do
+    total = length(entries)
 
-      {:ok, %Permission{resource: :include} = permission} ->
-        include_item(permission, lang)
+    rpc_min =
+      if total >= @large_scope_count, do: @rpc_group_threshold_when_large, else: @group_threshold
 
-      {:ok, permission} ->
+    entries
+    |> Enum.group_by(&group_key/1)
+    |> Map.delete(nil)
+    |> Enum.filter(fn
+      {:repo, items} -> length(items) >= @group_threshold
+      {{:rpc, _aud}, items} -> length(items) >= rpc_min
+    end)
+    |> Map.new()
+  end
+
+  defp group_key({_raw, {:ok, %Permission{resource: :repo}}}), do: :repo
+  defp group_key({_raw, {:ok, %Permission{resource: :rpc, aud: aud}}}), do: {:rpc, aud}
+  defp group_key(_entry), do: nil
+
+  defp render_group(key, group_entries) do
+    count = length(group_entries)
+    summary = group_summary(key, count)
+
+    items =
+      Enum.map_join(group_entries, "\n", fn {_raw, {:ok, permission}} ->
         checkbox(permission, escape(Permission.describe(permission)))
+      end)
 
-      # A request on this page was validated at PAR, so this reads only as
-      # what it is: a scope string this build could not describe.
-      {:error, _reason} ->
-        "<li>#{escape(scope)}</li>"
-    end
+    "<li class=\"scope-group\"><details><summary>#{escape(summary)}</summary><ul>#{items}</ul></details></li>"
+  end
+
+  defp group_summary(:repo, count) do
+    ngettext(
+      "Repository records (%{count} permission)",
+      "Repository records (%{count} permissions)",
+      count,
+      count: count
+    )
+  end
+
+  defp group_summary({:rpc, "*"}, count) do
+    ngettext(
+      "Service calls on any service (%{count} permission)",
+      "Service calls on any service (%{count} permissions)",
+      count,
+      count: count
+    )
+  end
+
+  defp group_summary({:rpc, aud}, count) do
+    ngettext(
+      "Service calls on %{aud} (%{count} permission)",
+      "Service calls on %{aud} (%{count} permissions)",
+      count,
+      aud: aud,
+      count: count
+    )
+  end
+
+  defp render_entry({_raw, {:ok, %Permission{resource: :atproto} = permission}}, _lang) do
+    "<li>#{escape(Permission.describe(permission))}</li>"
+  end
+
+  defp render_entry({_raw, {:ok, %Permission{resource: :include} = permission}}, lang) do
+    include_item(permission, lang)
+  end
+
+  defp render_entry({_raw, {:ok, permission}}, _lang) do
+    checkbox(permission, escape(Permission.describe(permission)))
+  end
+
+  # A request on this page was validated at PAR, so this reads only as
+  # what it is: a scope string this build could not describe.
+  defp render_entry({raw, {:error, _reason}}, _lang) do
+    "<li>#{escape(raw)}</li>"
   end
 
   defp include_item(permission, lang) do

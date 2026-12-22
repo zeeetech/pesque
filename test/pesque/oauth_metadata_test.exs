@@ -18,7 +18,7 @@ defmodule PesqueWeb.OAuth.MetadataTest do
   test "the authorization server metadata declares what the profile requires" do
     meta = json_response(fetch(@as_metadata), 200)
 
-    assert meta["issuer"] == Pesque.base_url() <> "/"
+    assert meta["issuer"] == Pesque.base_url()
     assert meta["authorization_endpoint"] == Pesque.base_url() <> "/oauth/authorize"
     assert meta["token_endpoint"] == Pesque.base_url() <> "/oauth/token"
     assert meta["pushed_authorization_request_endpoint"] == Pesque.base_url() <> "/oauth/par"
@@ -55,11 +55,9 @@ defmodule PesqueWeb.OAuth.MetadataTest do
   test "the resource server metadata points at this server as the AS" do
     meta = json_response(fetch(@rs_metadata), 200)
 
-    # oauth-resolver compares this identifier with new URL(resource).origin,
-    # whose serialization includes the root slash.
-    assert meta["resource"] == Pesque.base_url() <> "/"
-    assert meta["authorization_servers"] == [Pesque.base_url() <> "/"]
-    assert meta["bearer_methods_supported"] == ["DPoP"]
+    assert meta["resource"] == Pesque.base_url()
+    assert meta["authorization_servers"] == [Pesque.base_url()]
+    assert meta["bearer_methods_supported"] == ["header"]
 
     assert meta["scopes_supported"] == [
              "atproto",

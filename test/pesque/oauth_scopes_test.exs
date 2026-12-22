@@ -3,10 +3,10 @@ defmodule Pesque.OAuth.ScopesTest do
   Scope validation, which is the last place a client finds out it asked for
   something this server will not do.
 
-  The rule the profile sets is that `atproto` is required, that `openid` is
-  incompatible, and that a scope this server does not grant is an error
-  rather than a token for something nothing enforces. The offending scope is
-  named before anything else is checked.
+  The rule the profile sets is that `atproto` is required, `openid` is
+  incompatible, and per OAuth 2.1 §1.4.1 unrecognized or unsupported scopes
+  are silently dropped so newer or third-party scopes (like `space:` or
+  `account:*`) do not break login for the remaining recognized scopes.
   """
 
   use ExUnit.Case, async: true
@@ -46,6 +46,10 @@ defmodule Pesque.OAuth.ScopesTest do
              )
 
     assert {:ok, "atproto account:email"} = Scopes.validate("atproto account:email")
+
+    assert {:ok, "atproto account:status?action=manage"} =
+             Scopes.validate("atproto account:status?action=manage")
+
     assert {:ok, "atproto identity:handle"} = Scopes.validate("atproto identity:handle")
   end
 
@@ -74,20 +78,31 @@ defmodule Pesque.OAuth.ScopesTest do
              )
   end
 
-  test "a malformed include is refused as invalid, like any unparseable scope" do
-    assert {:error, {:invalid_scope, "include:not-an-nsid"}} =
-             Scopes.validate("atproto include:not-an-nsid")
+  test "unrecognized or unparseable scopes are dropped while recognized ones are kept" do
+    assert {:ok, "atproto"} = Scopes.validate("atproto include:not-an-nsid")
+    assert {:ok, "atproto"} = Scopes.validate("atproto nonsense")
+    assert {:ok, "atproto"} = Scopes.validate("atproto repo:com.example.*")
+    assert {:ok, "atproto"} = Scopes.validate("atproto rpc:app.example.get")
   end
 
-  test "a scope that does not parse is refused as invalid, with the string named" do
-    assert {:error, {:invalid_scope, "atproto:write"}} = Scopes.validate("atproto:write")
-    assert {:error, {:invalid_scope, "nonsense"}} = Scopes.validate("atproto nonsense")
+  test "real-world unsupported scopes from Kimbia and Tangled are filtered out" do
+    kimbia =
+      "atproto repo:app.kimbia.adventure " <>
+        "space:space.for-my.circle?collection=space.for-my.activity&manage=create " <>
+        "blob:image/*"
 
-    assert {:error, {:invalid_scope, "repo:com.example.*"}} =
-             Scopes.validate("atproto repo:com.example.*")
+    assert {:ok, "atproto repo:app.kimbia.adventure blob:image/*"} = Scopes.validate(kimbia)
 
-    assert {:error, {:invalid_scope, "rpc:app.example.get"}} =
-             Scopes.validate("atproto rpc:app.example.get")
+    tangled =
+      "atproto account:*?action=manage repo:sh.tangled.repo?action=create&action=update&action=delete"
+
+    assert {:ok, "atproto repo:sh.tangled.repo?action=create&action=update&action=delete"} =
+             Scopes.validate(tangled)
+  end
+
+  test "a request with only unparseable scopes fails because atproto is missing" do
+    assert {:error, :missing_atproto_scope} = Scopes.validate("atproto:write")
+    assert {:error, :missing_atproto_scope} = Scopes.validate("nonsense")
   end
 
   test "the chat scope requires the generic one beside it" do
@@ -98,9 +113,7 @@ defmodule Pesque.OAuth.ScopesTest do
              Scopes.validate("atproto transition:chat.bsky transition:generic")
   end
 
-  test "the offending scope is named before the missing atproto is" do
-    assert {:error, {:invalid_scope, "nonsense"}} = Scopes.validate("nonsense")
-
+  test "an unresolved permission set is named before the missing atproto is" do
     assert {:error, {:unresolved_permission_set, "app.bsky.authFull"}} =
              Scopes.validate("include:app.bsky.authFull")
   end

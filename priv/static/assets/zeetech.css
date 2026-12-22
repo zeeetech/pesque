@@ -395,7 +395,7 @@ ul.scopes {
   flex-direction: column;
   gap: 0.7rem;
 }
-ul.scopes li {
+ul.scopes > li {
   border: 1px solid var(--roxo-line);
   border-radius: 0.5rem;
   padding: 0.8rem 1rem;
@@ -431,6 +431,17 @@ ul.scopes details ul {
   padding-left: 1.1rem;
   font-size: 0.86rem;
   color: var(--muted);
+}
+ul.scopes li.scope-group details {
+  margin-top: 0;
+}
+ul.scopes li.scope-group details ul {
+  list-style: none;
+  padding-left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  color: var(--ink);
 }
 .client {
   font-family: var(--mono);

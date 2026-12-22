@@ -23,12 +23,17 @@ defmodule PesqueWeb.Xrpc.SessionController do
   plug PesqueWeb.Plugs.Auth, [require: :service_auth] when action in [:get_service_auth]
 
   plug PesqueWeb.Plugs.Auth,
+       [require: {:account, :status, :manage}]
+       when action in [
+              :deactivate_account,
+              :activate_account
+            ]
+
+  plug PesqueWeb.Plugs.Auth,
        [require: :account_management]
        when action in [
               :request_account_delete,
               :delete_account,
-              :deactivate_account,
-              :activate_account,
               :create_invite_codes,
               :get_account_invite_codes
             ]

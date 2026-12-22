@@ -34,6 +34,8 @@ defmodule Pesque.OAuth.PermissionTest do
     "account:repo?action=manage",
     "account:email",
     "account:email?action=read",
+    "account:status",
+    "account:status?action=manage",
     "repo?collection=app.example.profile&collection=app.example.post",
     "blob:*/*",
     "blob:image/*",
@@ -86,6 +88,12 @@ defmodule Pesque.OAuth.PermissionTest do
 
     assert {:ok, %Permission{resource: :account, attr: :email, action: :read}} =
              Permission.parse_scope("account:email")
+
+    assert {:ok, %Permission{resource: :account, attr: :status, action: :read}} =
+             Permission.parse_scope("account:status")
+
+    assert {:ok, %Permission{resource: :account, attr: :status, action: :manage}} =
+             Permission.parse_scope("account:status?action=manage")
 
     assert {:ok,
             %Permission{collection: ["app.example.profile", "app.example.post"], action: nil}} =
@@ -438,6 +446,26 @@ defmodule Pesque.OAuth.PermissionTest do
       refute Permission.covers?(
                scope("account:email"),
                Permission.account_required(:repo, :read)
+             )
+
+      assert Permission.covers?(
+               scope("account:status?action=manage"),
+               Permission.account_required(:status, :manage)
+             )
+
+      assert Permission.covers?(
+               scope("account:status?action=manage"),
+               Permission.account_required(:status, :read)
+             )
+
+      refute Permission.covers?(
+               scope("account:status"),
+               Permission.account_required(:status, :manage)
+             )
+
+      refute Permission.covers?(
+               scope("account:repo?action=manage"),
+               Permission.account_required(:status, :manage)
              )
     end
 

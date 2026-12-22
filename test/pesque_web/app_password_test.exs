@@ -267,19 +267,21 @@ defmodule PesqueWeb.AppPasswordTest do
   end
 
   test "account management answers 403 to the reduced tier", ctx do
-    for path <- [
-          "/xrpc/com.atproto.server.requestAccountDelete",
-          "/xrpc/com.atproto.server.deleteAccount",
-          "/xrpc/com.atproto.server.deactivateAccount",
-          "/xrpc/com.atproto.server.activateAccount"
+    for {path, expected} <- [
+          {"/xrpc/com.atproto.server.requestAccountDelete",
+           "this token does not grant account management (the atproto scope)"},
+          {"/xrpc/com.atproto.server.deleteAccount",
+           "this token does not grant account management (the atproto scope)"},
+          {"/xrpc/com.atproto.server.deactivateAccount",
+           "this token does not grant account:status?action=manage"},
+          {"/xrpc/com.atproto.server.activateAccount",
+           "this token does not grant account:status?action=manage"}
         ] do
       conn = post_xrpc(path, %{}, ctx.app_token)
 
       assert conn.status == 403, path
       assert error_name(conn) == "InsufficientScope"
-
-      assert JSON.decode!(conn.resp_body)["message"] ==
-               "this token does not grant account management (the atproto scope)"
+      assert JSON.decode!(conn.resp_body)["message"] == expected
     end
   end
 

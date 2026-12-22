@@ -18,10 +18,11 @@ defmodule Pesque.OAuth.Scopes do
   the NSID named, because a token for a set nobody can read is a promise
   nothing can keep.
 
-  A scope this server does not implement is an error, never a silent pass.
-  Answering a token for a scope nothing enforces is how a client ends up
-  believing it can do something the PDS will refuse later, with an error that
-  names the wrong thing.
+  Following OAuth 2.1 §1.4.1 and `@atproto/oauth-provider`, scopes this server
+  does not recognize or implement are filtered out rather than rejecting the
+  whole authorization request. The token response always includes the actual
+  granted `scope`, so clients know which permissions were accepted and never
+  receive a token promising a scope this server cannot enforce.
   """
 
   alias Pesque.OAuth.Permission
@@ -35,12 +36,13 @@ defmodule Pesque.OAuth.Scopes do
   @doc """
   Validates a space-separated scope parameter.
 
-  Answers {:ok, scopes} with the normalized space-separated string, or
-  {:error, reason} naming the first scope that is not grantable, before
-  anything else is checked. `atproto` has to be in there: a request without it
-  is not an atproto OAuth request. A malformed scope string is refused as
-  {:invalid_scope, scope}; an `include:` of a permission set that cannot be
-  resolved is refused as {:unresolved_permission_set, nsid}.
+  Answers `{:ok, scopes}` with the normalized, deduplicated space-separated
+  string of recognized scopes, or `{:error, reason}`. Unrecognized or
+  unsupported scopes (such as future resource types) are dropped per OAuth 2.1
+  §1.4.1. `atproto` must remain after filtering, `openid` is always refused,
+  `transition:chat.bsky` still requires `transition:generic`, and a valid
+  `include:` whose permission set cannot be resolved is refused as
+  `{:unresolved_permission_set, nsid}`.
   """
   def validate(nil), do: {:error, :missing_scope}
 
@@ -59,8 +61,8 @@ defmodule Pesque.OAuth.Scopes do
         {:error, :openid_not_supported}
 
       true ->
-        case Enum.find_value(scopes, &refusal/1) do
-          nil -> finish(scopes)
+        case filter_scopes(scopes) do
+          {:ok, kept} -> finish(kept)
           {:error, reason} -> {:error, reason}
         end
     end
@@ -68,25 +70,31 @@ defmodule Pesque.OAuth.Scopes do
 
   def validate(_scope), do: {:error, :missing_scope}
 
-  # A scope is refused when it does not parse into a permission this server
-  # understands, or when the set an include names cannot be resolved. The
-  # offending scope is named before anything else is checked: a client asking
-  # for a permission this server does not have should be told which one,
-  # rather than being told it forgot atproto because the scope it asked for
-  # was the one it spelled wrongly.
-  defp refusal(scope) do
-    case Permission.parse_scope(scope) do
-      {:ok, %Permission{resource: :include, nsid: nsid}} ->
-        case PermissionSets.resolve(nsid) do
-          {:ok, _document} -> nil
-          {:error, reason} -> {:error, reason}
-        end
+  # Recognized scopes are kept in order; unrecognized or unsupported scopes are
+  # dropped rather than failing the request (OAuth 2.1 §1.4.1). A syntactically
+  # valid `include:<nsid>` whose set cannot be resolved still fails the request,
+  # because a broken lexicon resolution is a real dependency error rather than
+  # an unknown future scope resource.
+  defp filter_scopes(scopes) do
+    scopes
+    |> Enum.reduce_while({:ok, []}, fn scope, {:ok, kept} ->
+      case Permission.parse_scope(scope) do
+        {:ok, %Permission{resource: :include, nsid: nsid}} ->
+          case PermissionSets.resolve(nsid) do
+            {:ok, _document} -> {:cont, {:ok, [scope | kept]}}
+            {:error, reason} -> {:halt, {:error, reason}}
+          end
 
-      {:ok, _permission} ->
-        nil
+        {:ok, _permission} ->
+          {:cont, {:ok, [scope | kept]}}
 
-      {:error, _reason} ->
-        {:error, {:invalid_scope, scope}}
+        {:error, _reason} ->
+          {:cont, {:ok, kept}}
+      end
+    end)
+    |> case do
+      {:ok, kept} -> {:ok, Enum.reverse(kept)}
+      {:error, reason} -> {:error, reason}
     end
   end
 

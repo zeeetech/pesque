@@ -86,8 +86,7 @@ defmodule Pesque.OAuth.ClientAssertion do
     iat = claims["iat"]
 
     if claims["iss"] == client_id and claims["sub"] == client_id and
-         (audience?(claims["aud"], Pesque.base_url()) or
-            audience?(claims["aud"], Pesque.OAuth.issuer())) and
+         audience?(claims["aud"], Pesque.base_url()) and
          is_binary(claims["jti"]) and claims["jti"] != "" and
          is_integer(iat) and abs(now - iat) <= @max_age_seconds and
          not expired?(claims["exp"], now) and signing_alg(metadata) in [nil, "ES256"] do

@@ -287,11 +287,10 @@ defmodule PesqueWeb.Plugs.Auth do
     end
   end
 
-  # Account management has no granular permission today: the permission spec
-  # defines no account attribute for hosting status. The tier is therefore
-  # reachable only by the internal full_access grant the account password
-  # carries. When the spec grows an attribute, this becomes one covers? clause
-  # and the router tags change.
+  # Account deletion and invite code management have no granular permission in
+  # the ATProto OAuth spec; account hosting status (activate/deactivate) uses
+  # `{:account, :status, :manage}` directly. This tier is therefore reachable
+  # only by the internal `full_access` grant the account password carries.
   defp account_management?(grants), do: Enum.any?(grants, &(&1.resource == :full_access))
 
   defp preference_display(:get), do: "rpc:app.bsky.actor.getPreferences"

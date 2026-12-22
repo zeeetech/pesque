@@ -44,6 +44,12 @@ defmodule Pesque.OAuth.Permission.Format do
   def describe(%Permission{resource: :account, attr: :repo}),
     do: "Reads your repository status (import needs the manage action)"
 
+  def describe(%Permission{resource: :account, attr: :status, action: :manage}),
+    do: "Deactivates or reactivates your account"
+
+  def describe(%Permission{resource: :account, attr: :status}),
+    do: "Reads your account hosting status"
+
   def describe(%Permission{resource: :identity, attr: :handle}), do: "Changes your handle"
 
   def describe(%Permission{resource: :identity, attr: :*}),

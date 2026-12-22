@@ -64,7 +64,7 @@ defmodule Pesque.OAuth.Permission do
   @nsid_regex ~r/\A[a-zA-Z][a-zA-Z0-9\-]*(\.[a-zA-Z][a-zA-Z0-9\-]*){2,}\z/
 
   @repo_actions %{"create" => :create, "update" => :update, "delete" => :delete}
-  @account_attrs %{"email" => :email, "repo" => :repo}
+  @account_attrs %{"email" => :email, "repo" => :repo, "status" => :status}
   @account_actions %{"read" => :read, "manage" => :manage}
   @identity_attrs %{"handle" => :handle, "*" => :*}
 
@@ -494,6 +494,7 @@ defmodule Pesque.OAuth.Permission do
 
   defp attr_name(:email), do: "email"
   defp attr_name(:repo), do: "repo"
+  defp attr_name(:status), do: "status"
   defp attr_name(:handle), do: "handle"
   defp attr_name(:*), do: "*"
 
@@ -755,7 +756,7 @@ defmodule Pesque.OAuth.Permission do
   end
 
   @doc "The permission one account attribute needs."
-  @spec account_required(:email | :repo, :read | :manage) :: t()
+  @spec account_required(:email | :repo | :status, :read | :manage) :: t()
   def account_required(attr, action),
     do: %Permission{resource: :account, attr: attr, action: action}
 
