@@ -82,4 +82,65 @@ defmodule PesqueWeb.ConsentPageTest do
     assert body =~ "Authorize"
     assert body =~ "Password"
   end
+
+  test "the cancel button skips HTML validation so denying needs no credentials", %{key: key} do
+    body = consent(key).resp_body
+
+    assert body =~ ~r/<button[^>]*value="deny"[^>]*formnovalidate/
+  end
+
+  test "wrong credentials from a browser re-render the consent page with notice and preserved input",
+       %{key: key} do
+    scope = "atproto transition:generic transition:email"
+    pushed = Client.par(key, client_id: Client.client_id(scope: scope), scope: scope)
+
+    conn =
+      build_conn()
+      |> put_req_header("accept", "text/html,application/xhtml+xml")
+      |> put_req_header("accept-language", "en")
+      |> dispatch(Endpoint, :post, "/oauth/authorize", %{
+        "client_id" => pushed.params["client_id"],
+        "request_uri" => pushed.request_uri,
+        "identifier" => "alice.localhost",
+        "password" => "wrong-password",
+        "decision" => "approve",
+        "scopes" => ["transition:generic"]
+      })
+
+    assert conn.status == 401
+    assert conn |> get_resp_header("content-type") |> hd() =~ "text/html"
+    assert get_resp_header(conn, "cache-control") == ["no-store"]
+    assert conn.resp_body =~ ~s(class="notice error" role="alert")
+    assert conn.resp_body =~ "Invalid handle, email, or password"
+    assert conn.resp_body =~ ~s(value="alice.localhost")
+    refute conn.resp_body =~ "wrong-password"
+    assert conn.resp_body =~ ~s(value="transition:generic" checked)
+    refute conn.resp_body =~ ~s(value="transition:email" checked)
+  end
+
+  test "an unknown request_uri renders HTML for a browser and JSON for a client" do
+    query =
+      URI.encode_query(%{
+        "client_id" => "https://client.example/meta.json",
+        "request_uri" => "urn:ietf:params:oauth:request_uri:does-not-exist"
+      })
+
+    browser =
+      build_conn()
+      |> put_req_header("accept", "text/html")
+      |> put_req_header("accept-language", "en")
+      |> dispatch(Endpoint, :get, "/oauth/authorize?" <> query, nil)
+
+    assert browser.status == 400
+    assert browser |> get_resp_header("content-type") |> hd() =~ "text/html"
+    assert get_resp_header(browser, "cache-control") == ["no-store"]
+    assert browser.resp_body =~ "This sign-in link is not valid."
+    assert browser.resp_body =~ "/assets/zeetech.css"
+
+    api = dispatch(build_conn(), Endpoint, :get, "/oauth/authorize?" <> query, nil)
+
+    assert api.status == 400
+    assert api |> get_resp_header("content-type") |> hd() =~ "application/json"
+    assert JSON.decode!(api.resp_body)["error"] == "invalid_request"
+  end
 end

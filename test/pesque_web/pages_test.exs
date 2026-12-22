@@ -34,6 +34,10 @@ defmodule PesqueWeb.PagesTest do
     assert content_type(conn) =~ "text/html"
     assert conn.resp_body =~ Pesque.hostname()
     assert conn.resp_body =~ "pesque v" <> Pesque.version()
+    assert conn.resp_body =~ ~s(viewBox="0 0 83.15 78.82")
+    assert conn.resp_body =~ ~s(property="og:image" content="/assets/og.png")
+    assert conn.resp_body =~ ~s(property="og:description")
+    assert conn.resp_body =~ ~s(class="win-frame win-accent")
     refute conn.resp_body =~ "<script"
   end
 

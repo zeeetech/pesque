@@ -37,6 +37,8 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
   alias Pesque.OAuth.Permission
   alias Pesque.OAuth.PermissionSets
   alias PesqueWeb.Csp
+  alias PesqueWeb.ErrorHTML
+  alias PesqueWeb.HTML
   alias PesqueWeb.Layout
   alias PesqueWeb.OAuth.Errors
   alias PesqueWeb.OAuth.Proof
@@ -81,17 +83,38 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
            OAuth.fetch_request(params["request_uri"], params["client_id"]) do
       render_page(conn, request, request_uri)
     else
-      {:error, reason} -> Errors.render(conn, reason)
+      {:error, reason} -> render_error(conn, reason)
     end
   end
 
   def decide(conn, params) do
-    with {:ok, request, request_uri} <-
-           OAuth.fetch_request(params["request_uri"], params["client_id"]),
-         {:ok, result} <- decide(params, request_uri, request) do
-      redirect_to_client(conn, result)
-    else
-      {:error, reason} -> Errors.render(conn, reason)
+    case OAuth.fetch_request(params["request_uri"], params["client_id"]) do
+      {:ok, request, request_uri} ->
+        case decide(params, request_uri, request) do
+          {:ok, result} ->
+            redirect_to_client(conn, result)
+
+          {:error, :invalid_credentials} ->
+            if HTML.accepts_html?(conn) do
+              render_page(conn, request, request_uri,
+                status: 401,
+                error:
+                  gettext(
+                    "Invalid handle, email, or password. Check your credentials and try again."
+                  ),
+                identifier: params["identifier"] || "",
+                selected_scopes: MapSet.new(checked_scopes(params))
+              )
+            else
+              Errors.render(conn, :invalid_credentials)
+            end
+
+          {:error, reason} ->
+            render_error(conn, reason)
+        end
+
+      {:error, reason} ->
+        render_error(conn, reason)
     end
   end
 
@@ -172,13 +195,46 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
   defp client_auth_error(:invalid_client), do: :invalid_client_assertion
   defp client_auth_error(reason), do: reason
 
+  defp render_error(conn, reason) do
+    if HTML.accepts_html?(conn) do
+      {status, _code, _description} = Errors.to_oauth(reason)
+
+      conn
+      |> ErrorHTML.render_status(status,
+        detail: html_error_detail(reason),
+        cache_control: "no-store"
+      )
+      |> halt()
+    else
+      Errors.render(conn, reason)
+    end
+  end
+
+  defp html_error_detail(:invalid_request_uri),
+    do: gettext("This sign-in link is not valid. Go back to the app and start signing in again.")
+
+  defp html_error_detail(:request_expired),
+    do:
+      gettext("This sign-in request has expired. Go back to the app and start signing in again.")
+
+  defp html_error_detail(:request_already_used),
+    do:
+      gettext(
+        "This sign-in request was already used. Go back to the app and start signing in again."
+      )
+
+  defp html_error_detail(_reason),
+    do: gettext("This sign-in request could not be completed. Go back to the app and try again.")
+
   # The response must never be cached: a cached login page would carry a
   # request_uri nobody may replay.
-  defp render_page(conn, request, request_uri) do
+  defp render_page(conn, request, request_uri, opts \\ []) do
+    status = Keyword.get(opts, :status, 200)
+
     html =
       Layout.render(
         gettext("sign in to authorize"),
-        page(request, request_uri, conn.assigns.lang),
+        page(request, request_uri, conn.assigns.lang, opts),
         locale: conn.assigns.locale,
         locale_hrefs: conn.assigns.locale_hrefs,
         home: "/",
@@ -189,6 +245,7 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
     |> put_resp_content_type("text/html")
     |> Errors.no_store()
     |> put_resp_header("content-security-policy", Csp.form(request.redirect_uri))
+    |> put_status(status)
     |> html(html)
   end
 
@@ -198,39 +255,57 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
   # named by the sentence the permission grammar writes for it. An include:
   # names a permission set, so its label is the set's own title and detail and
   # its expansion is one click away; the checkbox narrows all of it or none.
-  defp page(request, request_uri, lang) do
+  defp page(request, request_uri, lang, opts) do
+    error = Keyword.get(opts, :error)
+    identifier = Keyword.get(opts, :identifier, request.login_hint)
+    selected_scopes = Keyword.get(opts, :selected_scopes, :all)
+
     """
-    <section class="hero">
-      <p class="eyebrow">// oauth</p>
-      <h1>#{gettext("authorize")}</h1>
-      <p class="pitch">#{gettext("This application is asking to act as you with these scopes:")}</p>
-      <p class="client">#{escape(request.client_id)}</p>
-    </section>
-    <form class="consent" method="post" action="/oauth/authorize">
-      <ul class="scopes">#{scope_items(request.scope, lang)}</ul>
-      <input type="hidden" name="client_id" value="#{escape(request.client_id)}">
-      <input type="hidden" name="request_uri" value="#{escape(request_uri)}">
-      <div class="field">
-        <label for="identifier">#{gettext("Handle or email")}</label>
-        <input id="identifier" name="identifier" type="text" autocomplete="username" value="#{escape(request.login_hint)}" required>
-      </div>
-      <div class="field">
-        <label for="password">#{gettext("Password")}</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" required>
-      </div>
-      <div class="actions">
-        <button class="btn primary" type="submit" name="decision" value="approve">#{gettext("Authorize")}</button>
-        <button class="btn" type="submit" name="decision" value="deny">#{gettext("Cancel")}</button>
-      </div>
-    </form>
+    <div class="narrow">
+      <section class="hero">
+        <p class="eyebrow">// oauth</p>
+        <h1>#{gettext("authorize")}</h1>
+        <p class="pitch">#{gettext("This application is asking to act as you with these scopes:")}</p>
+        <div class="win-frame client-card">
+          <div class="win-bar">
+            <span class="win-title">#{escape(gettext("client"))}</span>
+            <span class="win-ctrl" aria-hidden="true"><span></span><span></span><span></span></span>
+          </div>
+          <div class="win-body">
+            <p class="client">#{escape(request.client_id)}</p>
+          </div>
+        </div>
+      </section>
+      #{error_notice(error)}
+      <form class="consent" method="post" action="/oauth/authorize">
+        <ul class="scopes">#{scope_items(request.scope, lang, selected_scopes)}</ul>
+        <input type="hidden" name="client_id" value="#{escape(request.client_id)}">
+        <input type="hidden" name="request_uri" value="#{escape(request_uri)}">
+        <div class="field">
+          <label for="identifier">#{gettext("Handle or email")}</label>
+          <input id="identifier" name="identifier" type="text" autocomplete="username" value="#{escape(identifier)}" required>
+        </div>
+        <div class="field">
+          <label for="password">#{gettext("Password")}</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required>
+        </div>
+        <div class="actions">
+          <button class="btn primary" type="submit" name="decision" value="approve">#{gettext("Authorize")}</button>
+          <button class="btn" type="submit" name="decision" value="deny" formnovalidate>#{gettext("Cancel")}</button>
+        </div>
+      </form>
+    </div>
     """
   end
+
+  defp error_notice(nil), do: ""
+  defp error_notice(text), do: ~s(<p class="notice error" role="alert">#{escape(text)}</p>)
 
   @group_threshold 4
   @rpc_group_threshold_when_large 2
   @large_scope_count 8
 
-  defp scope_items(scope, lang) do
+  defp scope_items(scope, lang, selected_scopes) do
     entries =
       scope
       |> String.split(" ", trim: true)
@@ -243,7 +318,7 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
     |> Enum.reduce({[], MapSet.new()}, fn entry, {acc, emitted} ->
       case group_key(entry) do
         nil ->
-          {[render_entry(entry, lang) | acc], emitted}
+          {[render_entry(entry, lang, selected_scopes) | acc], emitted}
 
         key ->
           case Map.fetch(groups, key) do
@@ -251,11 +326,12 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
               if MapSet.member?(emitted, key) do
                 {acc, emitted}
               else
-                {[render_group(key, group_entries) | acc], MapSet.put(emitted, key)}
+                {[render_group(key, group_entries, selected_scopes) | acc],
+                 MapSet.put(emitted, key)}
               end
 
             :error ->
-              {[render_entry(entry, lang) | acc], emitted}
+              {[render_entry(entry, lang, selected_scopes) | acc], emitted}
           end
       end
     end)
@@ -284,13 +360,13 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
   defp group_key({_raw, {:ok, %Permission{resource: :rpc, aud: aud}}}), do: {:rpc, aud}
   defp group_key(_entry), do: nil
 
-  defp render_group(key, group_entries) do
+  defp render_group(key, group_entries, selected_scopes) do
     count = length(group_entries)
     summary = group_summary(key, count)
 
     items =
       Enum.map_join(group_entries, "\n", fn {_raw, {:ok, permission}} ->
-        checkbox(permission, escape(Permission.describe(permission)))
+        checkbox(permission, escape(Permission.describe(permission)), selected_scopes)
       end)
 
     "<li class=\"scope-group\"><details><summary>#{escape(summary)}</summary><ul>#{items}</ul></details></li>"
@@ -324,34 +400,47 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
     )
   end
 
-  defp render_entry({_raw, {:ok, %Permission{resource: :atproto} = permission}}, _lang) do
+  defp render_entry(
+         {_raw, {:ok, %Permission{resource: :atproto} = permission}},
+         _lang,
+         _selected_scopes
+       ) do
     "<li>#{escape(Permission.describe(permission))}</li>"
   end
 
-  defp render_entry({_raw, {:ok, %Permission{resource: :include} = permission}}, lang) do
-    include_item(permission, lang)
+  defp render_entry(
+         {_raw, {:ok, %Permission{resource: :include} = permission}},
+         lang,
+         selected_scopes
+       ) do
+    include_item(permission, lang, selected_scopes)
   end
 
-  defp render_entry({_raw, {:ok, permission}}, _lang) do
-    checkbox(permission, escape(Permission.describe(permission)))
+  defp render_entry({_raw, {:ok, permission}}, _lang, selected_scopes) do
+    checkbox(permission, escape(Permission.describe(permission)), selected_scopes)
   end
 
   # A request on this page was validated at PAR, so this reads only as
   # what it is: a scope string this build could not describe.
-  defp render_entry({raw, {:error, _reason}}, _lang) do
+  defp render_entry({raw, {:error, _reason}}, _lang, _selected_scopes) do
     "<li>#{escape(raw)}</li>"
   end
 
-  defp include_item(permission, lang) do
+  defp include_item(permission, lang, selected_scopes) do
     case PermissionSets.resolve(permission.nsid) do
       {:ok, document} ->
-        include_block(permission, PermissionSets.set_display(document, lang), document)
+        include_block(
+          permission,
+          PermissionSets.set_display(document, lang),
+          document,
+          selected_scopes
+        )
 
       # PAR already resolved this set, so the page is only ever here while
       # the answer changed under the request; the include's own sentence is
       # what such a page falls back to.
       {:error, _reason} ->
-        checkbox(permission, escape(Permission.describe(permission)))
+        checkbox(permission, escape(Permission.describe(permission)), selected_scopes)
     end
   end
 
@@ -360,26 +449,36 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
   # the specification wants them visible without making every consent page
   # scroll for a page and a half. The label carries only the checkbox and its
   # text; a details block inside one would make opening it tick the box.
-  defp include_block(permission, display, document) do
+  defp include_block(permission, display, document, selected_scopes) do
     items =
       permission
       |> PermissionSets.expand(document)
       |> Enum.map(&Permission.describe/1)
       |> Enum.map_join("\n", &"<li>#{escape(&1)}</li>")
 
-    value = escape(Permission.serialize(permission))
+    serialized = Permission.serialize(permission)
+    value = escape(serialized)
+    checked = checked_attr(serialized, selected_scopes)
 
-    "<li><label><input type=\"checkbox\" name=\"#{@scopes_field}\" value=\"#{value}\" checked> " <>
+    "<li><label><input type=\"checkbox\" name=\"#{@scopes_field}\" value=\"#{value}\"#{checked}> " <>
       "#{escape(display.title)}</label>" <>
       "<p>#{escape(display.detail)}</p>" <>
       "<details><summary>#{gettext("What this set grants")}</summary><ul>#{items}</ul></details>" <>
       "<p>#{escape(Permission.describe(permission))}</p></li>"
   end
 
-  defp checkbox(permission, label_html) do
-    value = escape(Permission.serialize(permission))
+  defp checkbox(permission, label_html, selected_scopes) do
+    serialized = Permission.serialize(permission)
+    value = escape(serialized)
+    checked = checked_attr(serialized, selected_scopes)
 
-    "<li><label><input type=\"checkbox\" name=\"#{@scopes_field}\" value=\"#{value}\" checked> " <>
+    "<li><label><input type=\"checkbox\" name=\"#{@scopes_field}\" value=\"#{value}\"#{checked}> " <>
       "#{label_html}</label></li>"
+  end
+
+  defp checked_attr(_serialized, :all), do: " checked"
+
+  defp checked_attr(serialized, selected_scopes) do
+    if MapSet.member?(selected_scopes, serialized), do: " checked", else: ""
   end
 end

@@ -11,7 +11,7 @@ defmodule PesqueWeb.MigrateHTML do
 
   use Gettext, backend: PesqueWeb.Gettext
 
-  import PesqueWeb.HTML, only: [escape: 1]
+  import PesqueWeb.HTML, only: [arrow_icon: 0, escape: 1]
 
   alias Pesque.Migrate.Job
 
@@ -27,13 +27,14 @@ defmodule PesqueWeb.MigrateHTML do
   """
   def form(assigns) do
     """
-    <section class="hero">
-      <p class="eyebrow">// conta</p>
-      <h1>#{gettext("move your account")}</h1>
-      <p class="pitch">#{gettext("You already have an account on atproto, and you want this server to hold it. The name does not change, and nothing is published here until the switch works.")}</p>
-    </section>
-    #{notice(assigns[:error])}
-    <form class="consent" method="post" action="/migrate">
+    <div class="narrow">
+      <section class="hero">
+        <p class="eyebrow">#{gettext("// account")}</p>
+        <h1>#{gettext("move your account")}</h1>
+        <p class="pitch">#{gettext("You already have an account on atproto, and you want this server to hold it. The name does not change, and nothing is published here until the switch works.")}</p>
+      </section>
+      #{notice(assigns[:error])}
+      <form class="consent" method="post" action="/migrate">
       #{invite_field(assigns)}
       <div class="field">
         <label for="old_pds">#{gettext("your current server")}</label>
@@ -70,6 +71,7 @@ defmodule PesqueWeb.MigrateHTML do
         <p>#{gettext("The record is a TXT at _atproto of your domain, with the value did= followed by your account's DID. It takes a few minutes to propagate.")}</p>
       </details>
     </section>
+    </div>
     """
   end
 
@@ -83,64 +85,88 @@ defmodule PesqueWeb.MigrateHTML do
   """
   def status(%{job: %Job{phase: :running}} = assigns) do
     """
-    <section class="hero">
-      <p class="eyebrow">// conta</p>
-      <h1>#{gettext("moving your account")}</h1>
-      <p class="pitch">#{gettext("We are copying your data from the old server. This can take a few minutes.")}</p>
-    </section>
-    <section class="facts">
-      <h2 class="head"><span class="sl">/</span>#{gettext("the move")}</h2>
-      <dl class="grid">
-        <div><dt>#{gettext("your name")}</dt><dd>#{escape(assigns.job.handle)}</dd></div>
-        <div><dt>#{gettext("your current server")}</dt><dd>#{escape(assigns.job.old_pds)}</dd></div>
-      </dl>
-    </section>
+    <div class="narrow">
+      <section class="hero">
+        <p class="eyebrow">#{gettext("// account")}</p>
+        <h1>#{gettext("moving your account")}</h1>
+        <p class="pitch">#{gettext("We are copying your data from the old server. This can take a few minutes.")}</p>
+      </section>
+      <div class="win-frame win-accent">
+        <div class="win-bar">
+          <span class="win-title">migrate://#{escape(assigns.job.handle)}</span>
+          <span class="win-ctrl" aria-hidden="true"><span></span><span></span><span></span></span>
+        </div>
+        <div class="win-body">
+          <ol class="steps">
+            <li class="current">#{gettext("copying data")}</li>
+            <li>#{gettext("email code")}</li>
+            <li>#{gettext("done")}</li>
+          </ol>
+        </div>
+      </div>
+      <section class="facts">
+        <h2 class="head"><span class="sl">/</span>#{gettext("the move")}</h2>
+        <dl class="grid">
+          <div><dt>#{gettext("your name")}</dt><dd>#{escape(assigns.job.handle)}</dd></div>
+          <div><dt>#{gettext("your current server")}</dt><dd>#{escape(assigns.job.old_pds)}</dd></div>
+        </dl>
+        <div class="cta">
+          <a class="btn" href="/migrate/#{escape(assigns.job.token)}">#{gettext("refresh status")}</a>
+        </div>
+      </section>
+    </div>
     """
   end
 
   def status(%{job: %Job{phase: :awaiting_code}} = assigns) do
     """
-    <section class="hero">
-      <p class="eyebrow">// conta</p>
-      <h1>#{gettext("one code left")}</h1>
-      <p class="pitch">#{gettext("The old server sent a code to the account's email. Paste it here to finish.")}</p>
-    </section>
-    <form class="consent" method="post" action="/migrate/#{escape(assigns.job.token)}/code">
-      <div class="field">
-        <label for="code">#{gettext("the code from your email")}</label>
-        <input id="code" name="code" type="text" autocomplete="one-time-code" required>
-        <p class="hint">#{gettext("The code is good for 15 minutes. If it expires, start again.")}</p>
-      </div>
-      <div class="actions">
-        <button class="btn primary" type="submit">#{gettext("finish the move")}</button>
-      </div>
-    </form>
+    <div class="narrow">
+      <section class="hero">
+        <p class="eyebrow">#{gettext("// account")}</p>
+        <h1>#{gettext("one code left")}</h1>
+        <p class="pitch">#{gettext("The old server sent a code to the account's email. Paste it here to finish.")}</p>
+      </section>
+      <form class="consent" method="post" action="/migrate/#{escape(assigns.job.token)}/code">
+        <div class="field">
+          <label for="code">#{gettext("the code from your email")}</label>
+          <input id="code" name="code" type="text" autocomplete="one-time-code" required>
+          <p class="hint">#{gettext("The code is good for 15 minutes. If it expires, start again.")}</p>
+        </div>
+        <div class="actions">
+          <button class="btn primary" type="submit">#{gettext("finish the move")}</button>
+        </div>
+      </form>
+    </div>
     """
   end
 
   def status(%{job: %Job{phase: :done}} = _assigns) do
     """
-    <section class="hero">
-      <p class="eyebrow">// conta</p>
-      <h1>#{gettext("done")}</h1>
-      <p class="pitch">#{gettext("Your account is held here now. Sign in to the app with the same name and the same password as before.")}</p>
-    </section>
-    <div class="cta">
-      <a class="btn primary" href="https://bsky.app">#{gettext("open the app")} →</a>
+    <div class="narrow">
+      <section class="hero">
+        <p class="eyebrow">#{gettext("// account")}</p>
+        <h1>#{gettext("done")}</h1>
+        <p class="pitch">#{gettext("Your account is held here now. Sign in to the app with the same name and the same password as before.")}</p>
+      </section>
+      <div class="cta">
+        <a class="btn primary" href="https://bsky.app">#{gettext("open the app")} #{arrow_icon()}</a>
+      </div>
     </div>
     """
   end
 
   def status(%{job: %Job{phase: :failed, error: error}}) do
     """
-    <section class="hero">
-      <p class="eyebrow">// conta</p>
-      <h1>#{gettext("it did not work")}</h1>
-    </section>
-    <p class="notice error" role="alert">#{escape(message(error))}</p>
-    <p class="pitch">#{gettext("Your old account keeps working. Nothing was published here.")}</p>
-    <div class="cta">
-      <a class="btn" href="/migrate">#{gettext("start again")}</a>
+    <div class="narrow">
+      <section class="hero">
+        <p class="eyebrow">#{gettext("// account")}</p>
+        <h1>#{gettext("it did not work")}</h1>
+      </section>
+      <p class="notice error" role="alert">#{escape(message(error))}</p>
+      <p class="pitch">#{gettext("Your old account keeps working. Nothing was published here.")}</p>
+      <div class="cta">
+        <a class="btn" href="/migrate">#{gettext("start again")}</a>
+      </div>
     </div>
     """
   end

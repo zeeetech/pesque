@@ -9,6 +9,7 @@ defmodule PesqueWeb.PageController do
   """
 
   use Phoenix.Controller, formats: [:html]
+  use Gettext, backend: PesqueWeb.Gettext
 
   alias Pesque.Accounts
   alias PesqueWeb.Csp
@@ -35,7 +36,12 @@ defmodule PesqueWeb.PageController do
       account: single_account()
     }
 
-    render_page(conn, PageHTML.landing(assigns), Pesque.hostname(), "/")
+    description =
+      gettext("Personal data server on the atproto network, hosted at %{hostname}.",
+        hostname: Pesque.hostname()
+      )
+
+    render_page(conn, PageHTML.landing(assigns), Pesque.hostname(), "/", description)
   end
 
   defp render_handle(conn) do
@@ -49,7 +55,13 @@ defmodule PesqueWeb.PageController do
       home: Pesque.base_url()
     }
 
-    render_page(conn, PageHTML.handle(assigns), user.handle, Pesque.base_url())
+    description =
+      gettext("atproto account %{handle} hosted on %{hostname}.",
+        handle: user.handle,
+        hostname: Pesque.hostname()
+      )
+
+    render_page(conn, PageHTML.handle(assigns), user.handle, Pesque.base_url(), description)
   end
 
   # Under single the server is the one account, so the landing also
@@ -65,12 +77,13 @@ defmodule PesqueWeb.PageController do
     end
   end
 
-  defp render_page(conn, body, title, home) do
+  defp render_page(conn, body, title, home, description) do
     html =
       Layout.render(title, body,
         locale: conn.assigns.locale,
         locale_hrefs: conn.assigns.locale_hrefs,
         home: home,
+        description: description,
         year: Date.utc_today().year
       )
 

@@ -37,6 +37,8 @@ defmodule PesqueWeb.Plugs.RateLimit do
   import Plug.Conn
 
   alias Pesque.RateLimit
+  alias PesqueWeb.ErrorHTML
+  alias PesqueWeb.HTML
   alias PesqueWeb.Xrpc
 
   # An address is an IP or an IP with a port, so the longest one that can exist
@@ -276,15 +278,21 @@ defmodule PesqueWeb.Plugs.RateLimit do
   defp refuse(conn, limit, window, retry_after) do
     seconds = ceil(retry_after / 1000)
 
-    conn
-    |> headers(limit, window, limit)
-    # Before the error is built, because Xrpc.error/4 puts a response and
-    # anything set afterwards lands on a conn nobody reads.
-    |> put_resp_header("retry-after", Integer.to_string(seconds))
-    |> Xrpc.error(
-      429,
-      "RateLimitExceeded",
-      "too many requests; retry in #{seconds}s"
-    )
+    conn =
+      conn
+      |> headers(limit, window, limit)
+      # Before the error is built, because the responder sends and halts.
+      |> put_resp_header("retry-after", Integer.to_string(seconds))
+
+    if HTML.accepts_html?(conn) do
+      ErrorHTML.too_many_requests(conn, seconds)
+    else
+      Xrpc.error(
+        conn,
+        429,
+        "RateLimitExceeded",
+        "too many requests; retry in #{seconds}s"
+      )
+    end
   end
 end

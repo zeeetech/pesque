@@ -11,7 +11,7 @@ defmodule PesqueWeb.SignupHTML do
 
   use Gettext, backend: PesqueWeb.Gettext
 
-  import PesqueWeb.HTML, only: [escape: 1]
+  import PesqueWeb.HTML, only: [arrow_icon: 0, escape: 1]
 
   @doc """
   The form.
@@ -24,13 +24,14 @@ defmodule PesqueWeb.SignupHTML do
   """
   def form(assigns) do
     """
-    <section class="hero">
-      <p class="eyebrow">// conta</p>
-      <h1>#{gettext("create account")}</h1>
-      <p class="pitch">#{pitch(assigns.registration)}</p>
-    </section>
-    #{notice(assigns[:error])}
-    <form class="consent" method="post" action="/signup">
+    <div class="narrow">
+      <section class="hero">
+        <p class="eyebrow">#{gettext("// account")}</p>
+        <h1>#{gettext("create account")}</h1>
+        <p class="pitch">#{pitch(assigns.registration)}</p>
+      </section>
+      #{notice(assigns[:error])}
+      <form class="consent" method="post" action="/signup">
       #{invite_field(assigns)}
       <div class="field">
         <label for="handle">#{gettext("your name")}</label>
@@ -53,7 +54,8 @@ defmodule PesqueWeb.SignupHTML do
       <div class="actions">
         <button class="btn primary" type="submit">#{gettext("create my account")}</button>
       </div>
-    </form>
+      </form>
+    </div>
     """
   end
 
@@ -76,20 +78,22 @@ defmodule PesqueWeb.SignupHTML do
   @doc "The confirmation a created account lands on."
   def done(assigns) do
     """
-    <section class="hero">
-      <p class="eyebrow">// conta</p>
-      <h1>#{gettext("account created")}</h1>
-      <p class="pitch">#{gettext("Your account is ready. To sign in, open the official Bluesky app and use this name and the password you just chose.")}</p>
-    </section>
-    <section class="facts">
-      <h2 class="head"><span class="sl">/</span>#{gettext("your account")}</h2>
-      <dl class="grid">
-        <div><dt>#{gettext("your name")}</dt><dd>#{escape(assigns.handle)}</dd></div>
-      </dl>
-    </section>
-    <div class="cta">
-      <a class="btn primary" href="https://bsky.app">#{gettext("open the app")} →</a>
-      <a class="btn" href="/">#{gettext("about this server")}</a>
+    <div class="narrow">
+      <section class="hero">
+        <p class="eyebrow">#{gettext("// account")}</p>
+        <h1>#{gettext("account created")}</h1>
+        <p class="pitch">#{gettext("Your account is ready. To sign in, open the official Bluesky app and use this name and the password you just chose.")}</p>
+      </section>
+      <section class="facts">
+        <h2 class="head"><span class="sl">/</span>#{gettext("your account")}</h2>
+        <dl class="grid">
+          <div><dt>#{gettext("your name")}</dt><dd>#{escape(assigns.handle)}</dd></div>
+        </dl>
+      </section>
+      <div class="cta">
+        <a class="btn primary" href="https://bsky.app">#{gettext("open the app")} #{arrow_icon()}</a>
+        <a class="btn" href="/">#{gettext("about this server")}</a>
+      </div>
     </div>
     """
   end

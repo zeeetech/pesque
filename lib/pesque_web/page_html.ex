@@ -11,7 +11,7 @@ defmodule PesqueWeb.PageHTML do
 
   use Gettext, backend: PesqueWeb.Gettext
 
-  import PesqueWeb.HTML, only: [escape: 1]
+  import PesqueWeb.HTML, only: [arrow_icon: 0, escape: 1]
 
   @doc """
   The landing at the server's hostname.
@@ -30,15 +30,31 @@ defmodule PesqueWeb.PageHTML do
       ] ++ account_facts(assigns[:account])
 
     """
-    <section class="hero">
-      <p class="eyebrow">// atproto</p>
-      <h1>#{escape(assigns.hostname)}</h1>
-      <p class="tag">#{gettext("personal data server")}</p>
-      <p class="pitch">#{gettext("A personal data server for the atproto network. It stores an account's records, signs every change and answers the network on its own. Self-hosted, so the data stays where its owner put it.")}</p>
-      <div class="cta">
-        #{cta(assigns.mode)}
+    <section class="hero hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow">// atproto</p>
+        <h1>#{escape(assigns.hostname)}</h1>
+        <p class="tag">#{gettext("personal data server")}</p>
+        <p class="pitch">#{gettext("A personal data server for the atproto network. It stores an account's records, signs every change and answers the network on its own. Self-hosted, so the data stays where its owner put it.")}</p>
+        <div class="cta">
+          #{cta(assigns.mode)}
+        </div>
+        <p class="learn"><a class="inline" href="https://atproto.com">#{gettext("what is atproto?")} #{arrow_icon()}</a></p>
       </div>
-      <p class="learn"><a class="inline" href="https://atproto.com">#{gettext("what is atproto?")} →</a></p>
+      <aside class="win-frame win-accent" aria-label="#{escape(gettext("this server"))}">
+        <div class="win-bar">
+          <span class="win-title">pds://#{escape(assigns.hostname)}</span>
+          <span class="win-ctrl" aria-hidden="true"><span></span><span></span><span></span></span>
+        </div>
+        <div class="win-body">
+          <dl class="win-kv">
+            <div><dt>#{escape(gettext("accounts"))}</dt><dd>#{escape(accounts(assigns.mode))}</dd></div>
+            <div><dt>#{escape(gettext("registration"))}</dt><dd>#{escape(registration(assigns.registration))}</dd></div>
+            <div><dt>#{escape(gettext("version"))}</dt><dd>pesque v#{escape(assigns.version)}</dd></div>
+            #{window_account_row(assigns[:account])}
+          </dl>
+        </div>
+      </aside>
     </section>
     <section class="facts">
       <h2 class="head"><span class="sl">/</span>#{gettext("this server")}</h2>
@@ -63,15 +79,29 @@ defmodule PesqueWeb.PageHTML do
     ]
 
     """
-    <section class="hero">
-      <p class="eyebrow">// atproto</p>
-      <h1>#{escape(assigns.handle)}</h1>
-      <p class="tag">#{gettext("atproto account on this server")}</p>
-      <p class="pitch">#{pitch(assigns.active)}</p>
-      <div class="cta">
-        <a class="btn primary" href="https://bsky.app/profile/#{escape(assigns.handle)}">#{gettext("view on bluesky")} →</a>
-        <a class="btn" href="#{escape(assigns.home)}">#{gettext("about this server")}</a>
+    <section class="hero hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow">// atproto</p>
+        <h1>#{escape(assigns.handle)}</h1>
+        <p class="tag">#{gettext("atproto account on this server")}</p>
+        <p class="pitch">#{pitch(assigns.active)}</p>
+        <div class="cta">
+          <a class="btn primary" href="https://bsky.app/profile/#{escape(assigns.handle)}">#{gettext("view on bluesky")} #{arrow_icon()}</a>
+          <a class="btn" href="#{escape(assigns.home)}">#{gettext("about this server")}</a>
+        </div>
       </div>
+      <aside class="win-frame win-accent" aria-label="#{escape(gettext("identity"))}">
+        <div class="win-bar">
+          <span class="win-title">at://#{escape(assigns.handle)}</span>
+          <span class="win-ctrl" aria-hidden="true"><span></span><span></span><span></span></span>
+        </div>
+        <div class="win-body">
+          <dl class="win-kv">
+            <div><dt>#{escape(gettext("status"))}</dt><dd><span class="status-pill#{if assigns.active, do: " active", else: ""}">#{escape(status(assigns.active))}</span></dd></div>
+            <div><dt>#{escape(gettext("did"))}</dt><dd>#{escape(assigns.did)}</dd></div>
+          </dl>
+        </div>
+      </aside>
     </section>
     <section class="facts">
       <h2 class="head"><span class="sl">/</span>#{gettext("identity")}</h2>
@@ -99,7 +129,7 @@ defmodule PesqueWeb.PageHTML do
     [
       migrate_link(mode),
       signup_link(mode),
-      ~s(<a class="btn" href="https://bsky.app">#{gettext("open a client")} →</a>)
+      ~s(<a class="btn" href="https://bsky.app">#{gettext("open a client")} #{arrow_icon()}</a>)
     ]
     |> Enum.reject(&(&1 == ""))
     |> Enum.join("\n        ")
@@ -125,6 +155,12 @@ defmodule PesqueWeb.PageHTML do
 
   defp account_facts(%{handle: handle, did: did}) do
     [{gettext("handle"), handle}, {gettext("did"), did}]
+  end
+
+  defp window_account_row(nil), do: ""
+
+  defp window_account_row(%{handle: handle}) do
+    "<div><dt>#{escape(gettext("handle"))}</dt><dd>#{escape(handle)}</dd></div>"
   end
 
   defp accounts(:single), do: gettext("single account")

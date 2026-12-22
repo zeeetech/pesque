@@ -196,8 +196,12 @@ defmodule PesqueWeb.SignupTest do
   test "the form reads in the language the request asked for" do
     conn = get_page("/signup?locale=en")
 
+    assert conn.resp_body =~ "// account"
     assert conn.resp_body =~ "create account"
     assert conn.resp_body =~ "invite code"
+
+    pt = get_page("/signup?locale=pt_BR")
+    assert pt.resp_body =~ "// conta"
   end
 
   test "the path is not served where the server is its single account" do

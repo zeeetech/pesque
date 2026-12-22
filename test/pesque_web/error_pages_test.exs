@@ -71,6 +71,7 @@ defmodule PesqueWeb.ErrorPagesTest do
           {"401.html", "não autorizado"},
           {"403.html", "proibido"},
           {"404.html", "não encontrado"},
+          {"429.html", "muitas requisições"},
           {"500.html", "erro no servidor"},
           {"503.html", "erro no servidor"}
         ] do
@@ -80,5 +81,51 @@ defmodule PesqueWeb.ErrorPagesTest do
       assert page =~ needle, "#{template} did not render #{needle}"
       refute page =~ "class=\"locales\"", "#{template} carried a language switcher"
     end
+  end
+
+  test "rate limit refusal returns HTML for browsers and JSON for API clients" do
+    opts =
+      PesqueWeb.Plugs.RateLimit.init(
+        bucket: :error_page_test,
+        limit: 1,
+        window: 60_000,
+        scope: :address
+      )
+
+    ip = {198, 51, 100, :erlang.unique_integer([:positive]) |> rem(250) |> Kernel.+(1)}
+
+    first =
+      build_conn(:get, "/signup")
+      |> Map.put(:remote_ip, ip)
+      |> put_req_header("accept", "text/html")
+      |> PesqueWeb.Plugs.RateLimit.call(opts)
+
+    refute first.halted
+
+    html_refused =
+      build_conn(:get, "/signup")
+      |> Map.put(:remote_ip, ip)
+      |> put_req_header("accept", "text/html")
+      |> PesqueWeb.Plugs.RateLimit.call(opts)
+
+    assert html_refused.halted
+    assert html_refused.status == 429
+    assert content_type(html_refused) =~ "text/html"
+    assert get_resp_header(html_refused, "retry-after") != []
+    assert get_resp_header(html_refused, "ratelimit-limit") == ["1"]
+    assert get_resp_header(html_refused, "cache-control") == ["no-store"]
+    assert html_refused.resp_body =~ "muitas requisições"
+    assert html_refused.resp_body =~ "/assets/zeetech.css"
+
+    json_refused =
+      build_conn(:get, "/signup")
+      |> Map.put(:remote_ip, ip)
+      |> put_req_header("accept", "application/json")
+      |> PesqueWeb.Plugs.RateLimit.call(opts)
+
+    assert json_refused.halted
+    assert json_refused.status == 429
+    assert content_type(json_refused) =~ "application/json"
+    assert JSON.decode!(json_refused.resp_body)["error"] == "RateLimitExceeded"
   end
 end

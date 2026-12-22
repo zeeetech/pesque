@@ -50,6 +50,7 @@ defmodule PesqueWeb.Layout do
         <meta name="theme-color" content="#000a0f">
         <title>#{escape(title)}</title>
         #{description_tag(description)}
+        #{opengraph_tags(title, description)}
         #{head_tag(head)}
         <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
         <link rel="stylesheet" href="/assets/zeetech.css">
@@ -57,18 +58,20 @@ defmodule PesqueWeb.Layout do
       <body>
         #{@symbol}
         <a class="skip" href="#main">#{gettext("skip to content")}</a>
-        <header class="top wrap">
-          <a class="brand" href="#{escape(home)}">
-            <svg><use href="#zee"/></svg>
-            <b><i>/</i>zeetech</b>
-          </a>
-          #{switcher(locale, hrefs)}
+        <header class="top">
+          <div class="wrap top-in">
+            <a class="brand" href="#{escape(home)}">
+              <svg viewBox="0 0 83.15 78.82" aria-hidden="true"><use href="#zee"/></svg>
+              <b><i>/</i>zeetech</b>
+            </a>
+            #{switcher(locale, hrefs)}
+          </div>
         </header>
         <main id="main" class="wrap">
     #{body}
         </main>
         <footer>
-          <div class="wrap">
+          <div class="wrap foot-in">
             <div class="legal">
               <span class="k">zeetech</span> / zoey de souza pessanha consultoria em tecnologia da informação ltda<br>
               <span class="k">cnpj:</span> 51.907.268/0001-42 / <a href="mailto:zoey.spessanha@zeetech.io">zoey.spessanha@zeetech.io</a> / <a href="https://zeetech.io">zeetech.io</a>
@@ -88,6 +91,23 @@ defmodule PesqueWeb.Layout do
 
   defp description_tag(text) do
     ~s(<meta name="description" content="#{escape(text)}">)
+  end
+
+  defp opengraph_tags(title, description) do
+    desc =
+      if description do
+        ~s(\n        <meta property="og:description" content="#{escape(description)}">)
+      else
+        ""
+      end
+
+    """
+    <meta property="og:title" content="#{escape(title)}">
+            <meta property="og:type" content="website">#{desc}
+            <meta property="og:image" content="/assets/og.png">
+            <meta name="twitter:card" content="summary_large_image">
+    """
+    |> String.trim()
   end
 
   # A controller hands this in as markup because it is a tag the page needs

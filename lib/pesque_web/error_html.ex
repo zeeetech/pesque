@@ -40,13 +40,45 @@ defmodule PesqueWeb.ErrorHTML do
   serve all read alike.
   """
   def not_found(conn) do
-    {:safe, body} = render("404.html", %{})
+    render_status(conn, 404)
+  end
+
+  @doc """
+  Sends a 429 rate-limit page to a browser with the wait duration in the copy.
+
+  Halted, because the rate-limit plug calls this ahead of the controller.
+  """
+  def too_many_requests(conn, seconds) do
+    detail =
+      ngettext(
+        "Too many requests from here. Wait %{seconds} second and try again.",
+        "Too many requests from here. Wait %{seconds} seconds and try again.",
+        seconds,
+        seconds: seconds
+      )
+
+    conn
+    |> render_status(429, detail: detail, cache_control: "no-store")
+    |> halt()
+  end
+
+  @doc """
+  Sends a styled HTML error response for `status`.
+
+  Options:
+    * `:detail` — custom explanation sentence replacing the default for `status`
+    * `:cache_control` — `cache-control` header value (defaults to `"no-cache"`)
+  """
+  def render_status(conn, status, opts \\ []) do
+    detail = Keyword.get(opts, :detail)
+    cache_control = Keyword.get(opts, :cache_control, "no-cache")
+    body = page(status, detail)
 
     conn
     |> put_resp_content_type("text/html")
     |> put_resp_header("content-security-policy", Csp.pages())
-    |> put_resp_header("cache-control", "no-cache")
-    |> send_resp(404, body)
+    |> put_resp_header("cache-control", cache_control)
+    |> send_resp(status, body)
   end
 
   defp status(template) do
@@ -56,10 +88,10 @@ defmodule PesqueWeb.ErrorHTML do
     end
   end
 
-  defp page(status) do
+  defp page(status, custom_detail \\ nil) do
     Layout.render(
       "#{status} #{title(status)}",
-      body(status),
+      body(status, custom_detail || detail(status)),
       locale: Gettext.get_locale(PesqueWeb.Gettext),
       locale_hrefs: [],
       home: "/",
@@ -67,14 +99,22 @@ defmodule PesqueWeb.ErrorHTML do
     )
   end
 
-  defp body(status) do
+  defp body(status, message) do
     """
-    <section class="hero">
-      <p class="eyebrow">// #{status}</p>
-      <h1>#{escape(title(status))}</h1>
-      <p class="pitch">#{escape(detail(status))}</p>
-      <div class="cta">
-        <a class="btn" href="/">#{gettext("back to the start")}</a>
+    <section class="hero narrow">
+      <div class="win-frame win-accent">
+        <div class="win-bar">
+          <span class="win-title">http/#{status}</span>
+          <span class="win-ctrl" aria-hidden="true"><span></span><span></span><span></span></span>
+        </div>
+        <div class="win-body">
+          <p class="eyebrow">// #{status}</p>
+          <h1>#{escape(title(status))}</h1>
+          <p class="pitch">#{escape(message)}</p>
+          <div class="cta">
+            <a class="btn" href="/">#{gettext("back to the start")}</a>
+          </div>
+        </div>
       </div>
     </section>
     """
@@ -84,12 +124,14 @@ defmodule PesqueWeb.ErrorHTML do
   defp title(401), do: gettext("unauthorized")
   defp title(403), do: gettext("forbidden")
   defp title(404), do: gettext("not found")
+  defp title(429), do: gettext("too many requests")
   defp title(_other), do: gettext("server error")
 
   defp detail(400), do: gettext("The request could not be read. Check the address and try again.")
   defp detail(401), do: gettext("This page needs a sign-in you did not provide.")
   defp detail(403), do: gettext("You are not allowed to see this.")
   defp detail(404), do: gettext("Nothing answers at this address.")
+  defp detail(429), do: gettext("Too many requests from here. Wait a moment and try again.")
 
   defp detail(_other),
     do: gettext("Something went wrong on this server. The error has been logged.")

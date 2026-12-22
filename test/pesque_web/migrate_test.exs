@@ -67,11 +67,15 @@ defmodule PesqueWeb.MigrateTest do
 
     assert conn.status == 200
     assert content_type(conn) =~ "text/html"
+    assert conn.resp_body =~ "// conta"
     assert conn.resp_body =~ "trazer sua conta"
     assert conn.resp_body =~ "seu servidor atual"
     assert conn.resp_body =~ "código do convite"
     assert conn.resp_body =~ "seu nome e o DNS dele"
     refute conn.resp_body =~ "<script"
+
+    en = get_page("/migrate?locale=en")
+    assert en.resp_body =~ "// account"
   end
 
   test "the path is not served where the server is its single account" do
@@ -168,6 +172,9 @@ defmodule PesqueWeb.MigrateTest do
 
     watched = get_page("/migrate/" <> job.token)
     assert watched.resp_body =~ ~s(<meta http-equiv="refresh" content="3">)
+    assert watched.resp_body =~ ~s(class="steps")
+    assert watched.resp_body =~ ~s(href="/migrate/#{job.token}")
+    assert watched.resp_body =~ "atualizar status"
     refute watched.resp_body =~ "falta um código"
   end
 

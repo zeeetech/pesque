@@ -59,15 +59,23 @@
   --roxo: #9655ff;
   --amarelo: #fef5bc;
   --branco: #f7f7ff;
+  --slate-purple: #5d51a0;
+  --surface-1: #07121a;
+  --surface-2: #0b1822;
   --roxo-dim: rgba(150, 85, 255, 0.14);
-  --roxo-line: rgba(150, 85, 255, 0.3);
+  --roxo-line: rgba(150, 85, 255, 0.28);
+  --line: rgba(150, 85, 255, 0.28);
+  --line-soft: rgba(247, 247, 255, 0.12);
+  --line-strong: rgba(150, 85, 255, 0.56);
+  --line-yellow: rgba(254, 245, 188, 0.45);
   --ink: var(--branco);
-  --muted: rgba(247, 247, 255, 0.62);
-  --faint: rgba(247, 247, 255, 0.52);
+  --muted: rgba(247, 247, 255, 0.74);
+  --faint: rgba(247, 247, 255, 0.68);
+  --display: "MonoLisa", "Ubuntu Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --mono: "Ubuntu Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --sans: "Ubuntu", system-ui, -apple-system, sans-serif;
   --condensed: "Ubuntu Condensed", "Ubuntu", system-ui, sans-serif;
-  --maxw: 46rem;
+  --maxw: 64rem;
 }
 
 * {
@@ -94,7 +102,7 @@ body {
   background: var(--preto);
   color: var(--ink);
   font-family: var(--sans);
-  font-weight: 300;
+  font-weight: 400;
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
 }
@@ -104,54 +112,53 @@ a {
 }
 ::selection {
   background: var(--roxo);
-  color: var(--branco);
+  color: var(--preto);
 }
 
-/* the window-grid backdrop from the main site, drawn with gradients rather
-   than the sampler svg */
+/* the architectural window-grid backdrop from zeetech.io: crisp hairline grid,
+   no decorative radial glow */
 body::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  opacity: 0.5;
+  opacity: 0.36;
   background:
-    radial-gradient(120% 90% at 85% -10%, var(--roxo-dim), transparent 55%),
     linear-gradient(var(--roxo-line) 1px, transparent 1px) 0 0/100% 5.5rem,
     linear-gradient(90deg, var(--roxo-line) 1px, transparent 1px) 0 0/5.5rem
       100%;
   -webkit-mask-image: linear-gradient(
     180deg,
     #000,
-    transparent 30%,
+    transparent 26%,
     transparent 92%,
     #000
   );
   mask-image: linear-gradient(
     180deg,
     #000,
-    transparent 30%,
+    transparent 26%,
     transparent 92%,
     #000
   );
 }
 
 /* the stacked color-bars device the directive puts on the left edge of key
-   pages: roxo, amarelo, branco over preto */
+   pages in 5:2:1 proportions: roxo, amarelo, branco over preto */
 body::after {
   content: "";
   position: fixed;
   left: 0;
   top: 0;
   bottom: 0;
-  width: 3px;
-  z-index: 2;
+  width: 5px;
+  z-index: 30;
   background: linear-gradient(
     180deg,
-    var(--roxo) 0 33.33%,
-    var(--amarelo) 33.33% 66.66%,
-    var(--branco) 66.66% 100%
+    var(--roxo) 0 62.5%,
+    var(--amarelo) 62.5% 87.5%,
+    var(--branco) 87.5% 100%
   );
 }
 
@@ -162,6 +169,9 @@ body::after {
   max-width: var(--maxw);
   margin: 0 auto;
   padding: 0 clamp(1.4rem, 5vw, 2.4rem);
+}
+.narrow {
+  max-width: 42rem;
 }
 
 /* the inlined symbol sprite: present for <use>, out of flow and invisible */
@@ -174,14 +184,21 @@ body::after {
 
 /* -- header ------------------------------------------------- */
 .top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: rgba(0, 10, 15, 0.86);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line-soft);
+}
+.top-in {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  /* Only the vertical padding: a `padding: x 0` shorthand here would wipe the
-     horizontal padding `.wrap` gives the header, gluing the brand to the edge. */
-  padding-top: 1.6rem;
-  padding-bottom: 1.6rem;
+  padding-top: 1rem;
+  padding-bottom: 1rem;
 }
 .brand {
   display: inline-flex;
@@ -189,15 +206,16 @@ body::after {
   gap: 0.55rem;
 }
 .brand svg {
-  width: 1.9rem;
+  width: 1.85rem;
   height: auto;
   flex: none;
 }
 .brand b {
-  font-family: var(--mono);
+  font-family: var(--display);
   font-weight: 700;
   font-size: 1.05rem;
   letter-spacing: -0.02em;
+  color: var(--roxo);
 }
 .brand b i {
   color: var(--amarelo);
@@ -205,14 +223,16 @@ body::after {
 }
 .locales {
   display: flex;
-  gap: 0.6rem;
+  gap: 0.45rem;
   font-family: var(--mono);
   font-size: 0.8rem;
 }
 .locales a {
   color: var(--muted);
-  padding: 0.15rem 0.35rem;
-  border-radius: 0.3rem;
+  padding: 0.25rem 0.45rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  transition: color 0.15s, background-color 0.15s, border-color 0.15s;
 }
 .locales a:hover {
   color: var(--ink);
@@ -220,6 +240,7 @@ body::after {
 }
 .locales a[aria-current="true"] {
   color: var(--amarelo);
+  border-color: var(--line-yellow);
 }
 
 /* -- main --------------------------------------------------- */
@@ -229,7 +250,13 @@ main {
   z-index: 1;
 }
 section {
-  padding: 3.4rem 0;
+  padding: 3.2rem 0;
+}
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(17rem, 0.95fr);
+  gap: clamp(2rem, 4.5vw, 3.6rem);
+  align-items: start;
 }
 .eyebrow,
 .label {
@@ -241,9 +268,9 @@ section {
   margin: 0 0 0.8rem;
 }
 h1 {
-  font-family: var(--mono);
+  font-family: var(--display);
   font-weight: 700;
-  font-size: clamp(2rem, 7vw, 3.2rem);
+  font-size: clamp(2rem, 5.2vw, 3.1rem);
   letter-spacing: -0.03em;
   line-height: 1.05;
   margin: 0 0 0.9rem;
@@ -254,7 +281,7 @@ h1 .sl {
   color: var(--amarelo);
 }
 h2.head {
-  font-family: var(--mono);
+  font-family: var(--display);
   font-weight: 700;
   font-size: clamp(1.4rem, 4vw, 1.9rem);
   letter-spacing: -0.02em;
@@ -274,9 +301,9 @@ h2.head .sl {
 }
 .pitch,
 .lead {
-  font-size: clamp(1.02rem, 2.4vw, 1.2rem);
+  font-size: clamp(1rem, 2vw, 1.12rem);
   color: var(--muted);
-  max-width: 38rem;
+  max-width: 40rem;
   margin: 0 0 1rem;
 }
 .pitch b {
@@ -284,11 +311,26 @@ h2.head .sl {
   font-weight: 500;
 }
 a.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   color: var(--amarelo);
   border-bottom: 1px solid var(--roxo-line);
+  padding-bottom: 0.1rem;
+  transition: border-color 0.15s;
 }
 a.inline:hover {
   border-bottom-color: var(--amarelo);
+}
+.ico {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  transition: transform 0.15s ease;
+}
+.btn:hover .ico,
+a.inline:hover .ico {
+  transform: translateX(2px);
 }
 
 .cta {
@@ -307,15 +349,15 @@ a.inline:hover {
   font-family: var(--mono);
   font-size: 0.9rem;
   padding: 0.7rem 1.2rem;
-  border-radius: 0.4rem;
-  border: 1px solid var(--roxo-line);
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
   color: var(--ink);
-  background: transparent;
+  background: var(--surface-1);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  transition: 0.15s;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
 .btn:hover {
   background: var(--roxo-dim);
@@ -324,28 +366,113 @@ a.inline:hover {
 .btn.primary {
   background: var(--roxo);
   border-color: var(--roxo);
-  color: var(--branco);
+  color: var(--preto);
   font-weight: 700;
 }
 .btn.primary:hover {
-  background: #a872ff;
+  background: var(--amarelo);
+  border-color: var(--amarelo);
+  color: var(--preto);
+}
+
+/* -- window motif (signature square-cornered zeetech frame) -- */
+.win-frame {
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface-1);
+}
+.win-frame.win-accent {
+  border-top: 2px solid var(--roxo);
+}
+.win-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 0.55rem 0.9rem;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--surface-2);
+}
+.win-title {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.win-ctrl {
+  display: inline-flex;
+  gap: 0.35rem;
+  flex: none;
+}
+.win-ctrl span {
+  width: 0.45rem;
+  height: 0.45rem;
+  border: 1px solid var(--line-strong);
+}
+.win-ctrl span:first-child {
+  border-color: var(--roxo);
+  background: var(--roxo);
+}
+.win-ctrl span:nth-child(2) {
+  border-color: var(--amarelo);
+}
+.win-body {
+  padding: 1.15rem 1.25rem;
+}
+.win-kv {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.95rem;
+}
+.win-kv div {
+  border-bottom: 1px solid var(--line-soft);
+  padding-bottom: 0.8rem;
+}
+.win-kv div:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.win-kv dd {
+  font-size: 0.92rem;
+  color: var(--ink);
+}
+.client-card {
+  margin-top: 1.25rem;
+}
+.client-card .win-body {
+  padding: 0.85rem 1rem;
+}
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: var(--muted);
+  border: 1px solid var(--line-soft);
+  padding: 0.15rem 0.55rem;
+}
+.status-pill.active {
+  color: var(--amarelo);
+  border-color: var(--line-yellow);
 }
 
 /* -- facts: the config the landing reflects ----------------- */
 .facts {
-  border-top: 1px solid var(--roxo-line);
+  border-top: 1px solid var(--line-soft);
 }
 dl.grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(13.5rem, 1fr));
   gap: 1rem;
   margin: 0;
 }
 dl.grid div {
-  border: 1px solid var(--roxo-line);
-  border-radius: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0;
   padding: 1rem 1.1rem;
-  background: rgba(150, 85, 255, 0.05);
+  background: var(--surface-1);
 }
 dt {
   font-family: var(--condensed);
@@ -372,10 +499,10 @@ dd {
 }
 .meta {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   color: var(--faint);
   display: block;
-  margin-top: 0.6rem;
+  margin-top: 0.85rem;
   overflow-wrap: anywhere;
 }
 
@@ -385,7 +512,7 @@ form.consent {
   display: flex;
   flex-direction: column;
   gap: 1.4rem;
-  max-width: 34rem;
+  max-width: 38rem;
 }
 ul.scopes {
   list-style: none;
@@ -396,10 +523,10 @@ ul.scopes {
   gap: 0.7rem;
 }
 ul.scopes > li {
-  border: 1px solid var(--roxo-line);
-  border-radius: 0.5rem;
-  padding: 0.8rem 1rem;
-  background: rgba(150, 85, 255, 0.05);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0.85rem 1rem;
+  background: var(--surface-1);
 }
 ul.scopes label {
   display: flex;
@@ -445,10 +572,10 @@ ul.scopes li.scope-group details ul {
 }
 .client {
   font-family: var(--mono);
-  font-size: 0.78rem;
-  color: var(--faint);
+  font-size: 0.84rem;
+  color: var(--ink);
   overflow-wrap: anywhere;
-  margin: 0.2rem 0 0;
+  margin: 0;
 }
 .field {
   display: flex;
@@ -462,22 +589,29 @@ ul.scopes li.scope-group details ul {
   font-size: 0.76rem;
   color: var(--muted);
 }
-.field input {
+.field input,
+.field select {
   font-family: var(--sans);
   /* 16px is the floor: a smaller font makes iOS Safari zoom the viewport when
      the field is focused, which reads as the page jumping on a phone. */
   font-size: 1rem;
   color: var(--ink);
-  background: rgba(247, 247, 255, 0.04);
-  border: 1px solid var(--roxo-line);
-  border-radius: 0.4rem;
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  border-radius: 4px;
   padding: 0.75rem 0.9rem;
   width: 100%;
+  transition: border-color 0.15s, background-color 0.15s;
 }
-.field input:focus {
+.field input:focus,
+.field select:focus {
   outline: none;
   border-color: var(--roxo);
   background: var(--roxo-dim);
+}
+.field select option {
+  background: var(--surface-2);
+  color: var(--ink);
 }
 .actions {
   display: flex;
@@ -494,22 +628,31 @@ ul.scopes li.scope-group details ul {
 }
 .field .row input {
   min-width: 0;
-  border-radius: 0.4rem 0 0 0.4rem;
+  flex: 1 1 auto;
+  border-radius: 4px 0 0 4px;
 }
-.field .row .suffix {
+.field .row .suffix,
+.field .row select {
+  flex: 0 0 auto;
+  width: auto;
   display: inline-flex;
   align-items: center;
   padding: 0 0.9rem;
-  border: 1px solid var(--roxo-line);
+  border: 1px solid var(--line);
   border-left: none;
-  border-radius: 0 0.4rem 0.4rem 0;
-  background: rgba(247, 247, 255, 0.04);
+  border-radius: 0 4px 4px 0;
+  background: var(--surface-2);
   font-family: var(--mono);
   font-size: 0.95rem;
   color: var(--muted);
   white-space: nowrap;
 }
-.field .row input:focus + .suffix {
+.field .row select {
+  color: var(--ink);
+  cursor: pointer;
+}
+.field .row input:focus + .suffix,
+.field .row input:focus + select {
   border-color: var(--roxo);
 }
 .hint {
@@ -521,19 +664,45 @@ ul.scopes li.scope-group details ul {
    it is a block of its own with the accent on the edge. An error moves the
    accent to amarelo, which is the palette's attention color. */
 .notice {
-  border: 1px solid var(--roxo-line);
+  border: 1px solid var(--line);
   border-left: 3px solid var(--roxo);
-  border-radius: 0.4rem;
+  border-radius: 0;
   padding: 0.9rem 1.1rem;
   margin: 0 0 1.6rem;
-  max-width: 34rem;
-  background: rgba(150, 85, 255, 0.06);
+  max-width: 38rem;
+  background: var(--surface-1);
 }
 .notice.error {
   border-left-color: var(--amarelo);
 }
 
 /* -- migrate ------------------------------------------------ */
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  counter-reset: step;
+}
+.steps li {
+  counter-increment: step;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: var(--faint);
+  border: 1px solid var(--line-soft);
+  padding: 0.65rem 0.8rem;
+  background: var(--surface-2);
+}
+.steps li::before {
+  content: "0" counter(step) " / ";
+  color: var(--roxo);
+}
+.steps li.current {
+  color: var(--amarelo);
+  border-color: var(--line-yellow);
+}
 /* The DNS walkthrough is a details block: a person whose name is already on
    this server never opens it, so it stays a one-line summary. The consent
    page styles its own details inside ul.scopes; this is the page-level one,
@@ -557,12 +726,18 @@ ul.scopes li.scope-group details ul {
 footer {
   position: relative;
   z-index: 1;
-  border-top: 1px solid var(--roxo-line);
+  border-top: 1px solid var(--line-soft);
   margin-top: 2rem;
+  background: var(--surface-1);
 }
-footer .wrap {
-  padding-top: 2.4rem;
-  padding-bottom: 3rem;
+footer .foot-in {
+  padding-top: 2.2rem;
+  padding-bottom: 2.6rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1.4rem 2rem;
 }
 footer .legal {
   font-family: var(--mono);
@@ -573,21 +748,29 @@ footer .legal {
 footer .legal .k {
   color: var(--roxo);
 }
+footer .legal a {
+  border-bottom: 1px solid var(--line-soft);
+}
+footer .legal a:hover {
+  color: var(--amarelo);
+  border-bottom-color: var(--amarelo);
+}
 footer .copy {
   font-family: var(--mono);
   font-size: 0.74rem;
   color: var(--faint);
-  margin: 1.6rem 0 0;
+  margin: 0;
 }
 
 /* -- a11y --------------------------------------------------- */
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
+select:focus-visible,
 summary:focus-visible {
   outline: 2px solid var(--amarelo);
   outline-offset: 2px;
-  border-radius: 0.3rem;
+  border-radius: 4px;
 }
 .skip {
   position: absolute;
@@ -599,10 +782,16 @@ summary:focus-visible {
   color: var(--preto);
   background: var(--amarelo);
   padding: 0.5rem 0.9rem;
-  border-radius: 0.4rem;
+  border-radius: 4px;
 }
 .skip:focus {
   top: 0.6rem;
+}
+
+@media (max-width: 54rem) {
+  .hero-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* -- small screens ------------------------------------------ */
@@ -610,21 +799,24 @@ summary:focus-visible {
    vertical rhythm so a small phone (375px and down) fits the hero, the facts
    and the consent form without extra scrolling. */
 @media (max-width: 30rem) {
-  .top {
-    padding-top: 1.1rem;
-    padding-bottom: 1.1rem;
+  .top-in {
+    padding-top: 0.85rem;
+    padding-bottom: 0.85rem;
   }
   section {
-    padding: 2.6rem 0;
+    padding: 2.4rem 0;
   }
   .hero {
-    padding-top: 2rem;
+    padding-top: 1.8rem;
   }
   h1 {
     font-size: clamp(1.7rem, 8vw, 2.4rem);
   }
   h2.head {
     font-size: clamp(1.25rem, 5.5vw, 1.6rem);
+  }
+  .steps {
+    grid-template-columns: 1fr;
   }
   .cta,
   .actions {
