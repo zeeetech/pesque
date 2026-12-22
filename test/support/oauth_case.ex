@@ -285,7 +285,8 @@ defmodule PesqueWeb.OAuthCase do
     end
 
     location = conn |> get_resp_header("location") |> hd()
-    returned = URI.decode_query(URI.parse(location).query)
+    uri = URI.parse(location)
+    returned = URI.decode_query(uri.query || uri.fragment)
 
     Map.merge(pushed, %{
       code: returned["code"],

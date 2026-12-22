@@ -39,17 +39,18 @@ defmodule Pesque.OAuth do
 
   @doc "The AS metadata document, served at the well-known path."
   def metadata do
-    issuer = Pesque.base_url()
+    issuer = issuer()
+    base_url = Pesque.base_url()
 
     %{
       "issuer" => issuer,
-      "authorization_endpoint" => issuer <> "/oauth/authorize",
-      "token_endpoint" => issuer <> "/oauth/token",
-      "revocation_endpoint" => issuer <> "/oauth/revoke",
-      "pushed_authorization_request_endpoint" => issuer <> "/oauth/par",
-      "jwks_uri" => issuer <> "/oauth/jwks.json",
+      "authorization_endpoint" => base_url <> "/oauth/authorize",
+      "token_endpoint" => base_url <> "/oauth/token",
+      "revocation_endpoint" => base_url <> "/oauth/revoke",
+      "pushed_authorization_request_endpoint" => base_url <> "/oauth/par",
+      "jwks_uri" => base_url <> "/oauth/jwks.json",
       "response_types_supported" => ["code"],
-      "response_modes_supported" => ["query"],
+      "response_modes_supported" => ["query", "fragment"],
       "grant_types_supported" => ["authorization_code", "refresh_token"],
       "code_challenge_methods_supported" => ["S256"],
       "token_endpoint_auth_methods_supported" => ["none", "private_key_jwt"],
@@ -67,12 +68,15 @@ defmodule Pesque.OAuth do
   @doc "The resource server metadata document, which points at this AS."
   def resource_metadata do
     %{
-      "resource" => Pesque.base_url(),
-      "authorization_servers" => [Pesque.base_url()],
+      "resource" => issuer(),
+      "authorization_servers" => [issuer()],
       "bearer_methods_supported" => ["DPoP"],
       "scopes_supported" => Scopes.supported()
     }
   end
+
+  @doc "The canonical OAuth issuer identifier, serialized as an origin URL."
+  def issuer, do: Pesque.base_url() <> "/"
 
   @doc """
   Validates and stores a pushed authorization request.
@@ -84,6 +88,7 @@ defmodule Pesque.OAuth do
     with {:ok, client_id} <- required(params, "client_id"),
          {:ok, metadata} <- resolve_metadata(client_id, resolved_metadata),
          :ok <- check_response_type(params),
+         :ok <- check_response_mode(params),
          :ok <- check_pkce(params),
          :ok <- check_state(params),
          {:ok, redirect_uri} <- required(params, "redirect_uri"),
@@ -104,6 +109,7 @@ defmodule Pesque.OAuth do
       request_uri_hash: Request.hash(request_uri),
       client_id: client_id,
       redirect_uri: redirect_uri,
+      response_mode: params["response_mode"] || "query",
       state: params["state"],
       scope: scope,
       code_challenge: params["code_challenge"],
@@ -162,7 +168,8 @@ defmodule Pesque.OAuth do
          redirect_uri: row.redirect_uri,
          state: row.state,
          code: code,
-         issuer: Pesque.base_url()
+         issuer: issuer(),
+         response_mode: row.response_mode
        }}
     end
   end
@@ -171,7 +178,13 @@ defmodule Pesque.OAuth do
   def deny(request_uri, client_id) do
     with {:ok, row, _uri} <- fetch_request(request_uri, client_id),
          true <- deny_request(row) do
-      {:ok, %{redirect_uri: row.redirect_uri, state: row.state, error: "access_denied"}}
+      {:ok,
+       %{
+         redirect_uri: row.redirect_uri,
+         state: row.state,
+         error: "access_denied",
+         response_mode: row.response_mode
+       }}
     else
       false -> {:error, :invalid_request_uri}
       {:error, reason} -> {:error, reason}
@@ -420,7 +433,7 @@ defmodule Pesque.OAuth do
          "JWT" <- header["typ"],
          %{pub: pub} <- Keys.keypair(),
          true <- Jwt.verify_es256(input, signature, pub),
-         true <- claims["iss"] == Pesque.base_url(),
+         true <- claims["iss"] in [Pesque.base_url(), issuer()],
          true <- is_integer(claims["exp"]) and claims["exp"] > System.system_time(:second),
          {:ok, row} <- live_token(claims["jti"]),
          true <-
@@ -477,7 +490,7 @@ defmodule Pesque.OAuth do
       refresh = "ref-" <> random(32)
 
       claims = %{
-        "iss" => Pesque.base_url(),
+        "iss" => issuer(),
         "sub" => did,
         "aud" => did,
         "jti" => jti,
@@ -560,6 +573,11 @@ defmodule Pesque.OAuth do
 
   defp check_response_type(%{"response_type" => "code"}), do: :ok
   defp check_response_type(_params), do: {:error, :unsupported_response_type}
+
+  defp check_response_mode(%{"response_mode" => mode}) when mode not in ["query", "fragment"],
+    do: {:error, :invalid_response_mode}
+
+  defp check_response_mode(_params), do: :ok
 
   # PKCE is mandatory for every client in this profile and plain is not allowed,
   # so both halves are checked here rather than discovered at exchange time.

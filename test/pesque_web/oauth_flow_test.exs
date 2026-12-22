@@ -42,7 +42,7 @@ defmodule PesqueWeb.OAuth.FlowTest do
       # approve/2 runs its own PAR, so its state is the one that comes back.
       assert granted.returned["state"] == granted.params["state"]
       assert granted.params["state"] != pushed.params["state"]
-      assert granted.returned["iss"] == Pesque.base_url()
+      assert granted.returned["iss"] == Pesque.base_url() <> "/"
       assert String.starts_with?(granted.location, pushed.params["redirect_uri"])
 
       conn =
@@ -225,10 +225,30 @@ defmodule PesqueWeb.OAuth.FlowTest do
     assert query["foo"] == "bar"
     assert query["code"] == pushed.code
     assert query["state"] == pushed.params["state"]
-    assert query["iss"] == Pesque.base_url()
+    assert query["iss"] == Pesque.base_url() <> "/"
+  end
+
+  test "fragment response mode returns the grant in the URI fragment", ctx do
+    granted = Client.approve(ctx.user, ctx.key, params: %{"response_mode" => "fragment"})
+
+    location = URI.parse(granted.location)
+    returned = URI.decode_query(location.fragment)
+
+    assert is_nil(location.query)
+    assert returned["code"] == granted.code
+    assert returned["state"] == granted.params["state"]
+    assert returned["iss"] == Pesque.base_url() <> "/"
   end
 
   describe "PKCE and the redirect" do
+    test "an unsupported response mode is refused at PAR", ctx do
+      pushed = Client.par(ctx.key)
+      params = Map.put(pushed.params, "response_mode", "form_post")
+      conn = Client.form_par(ctx.key, params, pushed.nonce)
+
+      assert Client.error(conn) == "invalid_request"
+    end
+
     test "a wrong code verifier is refused", ctx do
       granted = Client.approve(ctx.user, ctx.key)
 

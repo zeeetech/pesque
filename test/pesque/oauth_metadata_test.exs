@@ -18,12 +18,13 @@ defmodule PesqueWeb.OAuth.MetadataTest do
   test "the authorization server metadata declares what the profile requires" do
     meta = json_response(fetch(@as_metadata), 200)
 
-    assert meta["issuer"] == Pesque.base_url()
+    assert meta["issuer"] == Pesque.base_url() <> "/"
     assert meta["authorization_endpoint"] == Pesque.base_url() <> "/oauth/authorize"
     assert meta["token_endpoint"] == Pesque.base_url() <> "/oauth/token"
     assert meta["pushed_authorization_request_endpoint"] == Pesque.base_url() <> "/oauth/par"
 
     assert "code" in meta["response_types_supported"]
+    assert meta["response_modes_supported"] == ["query", "fragment"]
     assert "authorization_code" in meta["grant_types_supported"]
     assert "refresh_token" in meta["grant_types_supported"]
 
@@ -54,8 +55,10 @@ defmodule PesqueWeb.OAuth.MetadataTest do
   test "the resource server metadata points at this server as the AS" do
     meta = json_response(fetch(@rs_metadata), 200)
 
-    assert meta["resource"] == Pesque.base_url()
-    assert meta["authorization_servers"] == [Pesque.base_url()]
+    # oauth-resolver compares this identifier with new URL(resource).origin,
+    # whose serialization includes the root slash.
+    assert meta["resource"] == Pesque.base_url() <> "/"
+    assert meta["authorization_servers"] == [Pesque.base_url() <> "/"]
     assert meta["bearer_methods_supported"] == ["DPoP"]
 
     assert meta["scopes_supported"] == [

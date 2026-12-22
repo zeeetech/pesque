@@ -21,6 +21,7 @@ defmodule Pesque.OAuth.Request do
     field :request_uri_hash, :string
     field :client_id, :string
     field :redirect_uri, :string
+    field :response_mode, :string, default: "query"
     field :state, :string
     field :scope, :string
     # What the account holder granted, which may be narrower than `scope`.
@@ -45,6 +46,7 @@ defmodule Pesque.OAuth.Request do
       :request_uri_hash,
       :client_id,
       :redirect_uri,
+      :response_mode,
       :state,
       :scope,
       :granted_scope,

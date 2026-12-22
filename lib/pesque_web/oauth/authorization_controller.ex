@@ -136,25 +136,37 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
   # the server which answered is the one it started with.
   defp redirect_to_client(conn, %{code: code} = result) do
     location =
-      append_query(result.redirect_uri, %{
-        "code" => code,
-        "state" => result.state,
-        "iss" => result.issuer
-      })
+      append_params(
+        result.redirect_uri,
+        %{
+          "code" => code,
+          "state" => result.state,
+          "iss" => result.issuer
+        },
+        result.response_mode
+      )
 
     conn |> Errors.no_store() |> redirect(external: location)
   end
 
   defp redirect_to_client(conn, %{error: error} = result) do
-    location = append_query(result.redirect_uri, %{"error" => error, "state" => result.state})
+    location =
+      append_params(
+        result.redirect_uri,
+        %{"error" => error, "state" => result.state},
+        result.response_mode
+      )
+
     conn |> Errors.no_store() |> redirect(external: location)
   end
 
-  defp append_query(uri, params) do
-    uri
-    |> URI.parse()
-    |> URI.append_query(URI.encode_query(params))
-    |> URI.to_string()
+  defp append_params(uri, params, "fragment") do
+    parsed = URI.parse(uri)
+    URI.to_string(%{parsed | fragment: URI.encode_query(params)})
+  end
+
+  defp append_params(uri, params, _query) do
+    uri |> URI.parse() |> URI.append_query(URI.encode_query(params)) |> URI.to_string()
   end
 
   defp client_auth_error(:invalid_client), do: :invalid_client_assertion

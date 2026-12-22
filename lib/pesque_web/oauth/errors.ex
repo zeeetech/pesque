@@ -56,6 +56,9 @@ defmodule PesqueWeb.OAuth.Errors do
   def to_oauth(:unsupported_response_type),
     do: {400, "unsupported_response_type", "only the code response type is supported"}
 
+  def to_oauth(:invalid_response_mode),
+    do: {400, "invalid_request", "response_mode must be query or fragment"}
+
   def to_oauth(:invalid_pkce),
     do: {400, "invalid_request", "a code_challenge with method S256 is required"}
 
