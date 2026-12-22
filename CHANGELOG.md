@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.20.0](https://github.com/zeeetech/pesque/compare/pesque-v1.19.2...pesque-v1.20.0) (2026-12-22)
+
+
+### Features
+
+* Polish frontend UI/UX, OAuth consent errors, and HTML 429 handling ([ab9c43d](https://github.com/zeeetech/pesque/commit/ab9c43db1f7bf56ec2ece29b23965c538b91cd0a))
+
+
+### Bug Fixes
+
+* Improve OAuth scope filtering, issuer format, and gettext sync ([32dd2fa](https://github.com/zeeetech/pesque/commit/32dd2fa92779af90b58d501657b52d4db4b851ad))
+
 ## [1.19.2](https://github.com/zeeetech/pesque/compare/pesque-v1.19.1...pesque-v1.19.2) (2026-12-22)
 
 
