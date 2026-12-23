@@ -39,6 +39,9 @@ defmodule Pesque.Cli do
         IO.puts(text)
         System.halt(0)
 
+      {:error, :doctor_failed} ->
+        System.halt(1)
+
       {:error, reason} ->
         IO.puts(:stderr, "error: " <> Explain.render(reason))
         System.halt(1)
@@ -140,7 +143,7 @@ defmodule Pesque.Cli do
       account revoke-app-password --did D | --handle H --name N
       invite create [--count N] [--uses N] [--for DID]
       migrate --old-pds URL --handle H --email E [--plc-token T]
-      doctor
+      doctor [--local] [--json]
       status
       backup [--out DIR]
       restore (--archive PATH | PATH) [--dry-run] [--yes]
@@ -148,7 +151,7 @@ defmodule Pesque.Cli do
       config template [--out PATH]
       crawl request
 
-    The read verbs (account list, account show, account app-passwords,
+    The read verbs (account list, account show, account app-passwords, doctor,
     status) take --json for machine-readable output on stdout; every verb
     takes --help for its usage.
 
