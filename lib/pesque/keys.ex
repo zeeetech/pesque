@@ -6,12 +6,18 @@ defmodule Pesque.Keys do
   reasons given on Storage.digest_name/1.
   """
 
+  alias Pesque.Crypto.P256
   alias Pesque.Secp256k1
   alias Pesque.Storage
 
   @doc "Path of the key file for a DID."
   def path(did) do
     Path.join(Storage.keys_dir(), Storage.digest_name(did) <> ".key")
+  end
+
+  @doc "Path of the KEM key file for a DID."
+  def kem_path(did) do
+    Path.join(Storage.keys_dir(), Storage.digest_name(did) <> ".kem.key")
   end
 
   @doc """
@@ -43,8 +49,28 @@ defmodule Pesque.Keys do
     end
   end
 
+  @doc "Generates a P-256 KEM key for a DID and claims its file exclusively."
+  def create_kem_exclusive(did) do
+    {pub, priv} = P256.generate_keypair()
+    create_kem_exclusive(did, pub, priv)
+  end
+
+  @doc "Writes a pre-generated P-256 KEM keypair, claiming its file exclusively."
+  def create_kem_exclusive(did, pub, priv) do
+    case write(kem_path(did), priv) do
+      {:ok, _path} ->
+        {:ok, kem_keypair(priv, pub)}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
   @doc "Reads the private key for a DID."
   def load(did), do: File.read(path(did))
+
+  @doc "Reads the P-256 KEM private key for a DID."
+  def load_kem(did), do: File.read(kem_path(did))
 
   @doc """
   Reads the key for a DID, generating one when the file is absent.
@@ -70,12 +96,55 @@ defmodule Pesque.Keys do
     end
   end
 
+  @doc """
+  Reads the P-256 KEM key for a DID, generating one when the file is absent.
+
+  A creator that loses the race gets {:error, :eexist}; the file is then
+  already there, so this retries the read once. A key that exists but cannot
+  be read answers {:error, {:key_unreadable, path, reason}} like ensure/1.
+  """
+  def ensure_kem(did) do
+    case load_kem(did) do
+      {:ok, priv} ->
+        {:ok, kem_keypair(priv)}
+
+      {:error, :enoent} ->
+        case create_kem_exclusive(did) do
+          {:error, :eexist} ->
+            case load_kem(did) do
+              {:ok, priv} ->
+                {:ok, kem_keypair(priv)}
+
+              {:error, reason} ->
+                {:error, {:key_unreadable, kem_path(did), reason}}
+            end
+
+          {:ok, _keypair} = ok ->
+            ok
+
+          {:error, reason} ->
+            {:error, reason}
+        end
+
+      {:error, reason} ->
+        {:error, {:key_unreadable, kem_path(did), reason}}
+    end
+  end
+
   @doc "Removes the key file for a DID."
   def delete(did), do: File.rm(path(did))
+
+  @doc "Removes the P-256 KEM key file for a DID."
+  def delete_kem(did), do: File.rm(kem_path(did))
 
   @doc "`publicKeyMultibase` for a private key."
   def public_key_multibase(priv) do
     Secp256k1.public_key_multibase(Secp256k1.public_from_private(priv))
+  end
+
+  @doc "`publicKeyMultibase` for a P-256 KEM private key."
+  def kem_public_key_multibase(priv) do
+    priv |> P256.public_from_private() |> P256.public_key_multibase()
   end
 
   defp write(path, priv), do: Storage.write_private(path, priv)
@@ -83,5 +152,18 @@ defmodule Pesque.Keys do
   defp keypair(priv) do
     pub = Secp256k1.public_from_private(priv)
     %{priv: priv, pub: pub, pub_multibase: Secp256k1.public_key_multibase(pub)}
+  end
+
+  defp kem_keypair(priv) do
+    kem_keypair(priv, P256.public_from_private(priv))
+  end
+
+  defp kem_keypair(priv, pub) do
+    %{
+      priv: priv,
+      pub: pub,
+      pub_multibase: P256.public_key_multibase(pub),
+      did_key: P256.did_key(pub)
+    }
   end
 end

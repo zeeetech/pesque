@@ -962,7 +962,14 @@ defmodule Pesque.Accounts.Users do
 
   defp claim_account(%{method: :web} = identity) do
     with {:ok, key} <- claim_key(identity) do
-      {:ok, %{identity: identity, key: key, plc_operation: nil}}
+      case Keys.ensure_kem(identity.did) do
+        {:ok, _kem} ->
+          {:ok, %{identity: identity, key: key, plc_operation: nil}}
+
+        {:error, _reason} ->
+          if identity.mode == :multi, do: Keys.delete(identity.did)
+          {:error, :key_unavailable}
+      end
     end
   end
 
@@ -1094,6 +1101,7 @@ defmodule Pesque.Accounts.Users do
       did: user.did,
       handle: user.handle,
       pub_multibase: user.pubkey_multibase,
+      kem_pub_multibase: kem_pub_multibase(user.did),
       endpoint: Pesque.service_endpoint()
     })
   end
@@ -1105,8 +1113,16 @@ defmodule Pesque.Accounts.Users do
       port: Pesque.port(),
       handle_domain: Pesque.handle_domain(),
       pub_multibase: user.pubkey_multibase,
+      kem_pub_multibase: kem_pub_multibase(user.did),
       endpoint: Pesque.service_endpoint()
     })
     |> Map.put("alsoKnownAs", ["at://" <> user.handle])
+  end
+
+  defp kem_pub_multibase(did) do
+    case Keys.load_kem(did) do
+      {:ok, priv} -> Keys.kem_public_key_multibase(priv)
+      {:error, _} -> nil
+    end
   end
 end

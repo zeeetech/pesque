@@ -9,7 +9,7 @@ defmodule PesqueWeb.Xrpc.SessionController do
 
   use Phoenix.Controller, formats: [:json]
 
-  plug PesqueWeb.Plugs.Auth, [require: :session] when action in [:get_session]
+  plug PesqueWeb.Plugs.Auth, [require: :session] when action in [:get_session, :reserve_kem_key]
 
   plug PesqueWeb.Plugs.Auth,
        [require: {:account, :email, :manage}]
@@ -60,7 +60,8 @@ defmodule PesqueWeb.Xrpc.SessionController do
               :request_email_update,
               :update_email,
               :create_app_password,
-              :revoke_app_password
+              :revoke_app_password,
+              :reserve_kem_key
             ]
 
   plug PesqueWeb.Plugs.Admin when action in [:create_invite_codes]
@@ -633,5 +634,30 @@ defmodule PesqueWeb.Xrpc.SessionController do
       end
 
     json(conn, reply)
+  end
+
+  # reserveKemKey is called by a logged-in account or a migration/space
+  # client. The KEM key belongs to the authenticated DID, so a did in the
+  # request may only name that same account.
+  def reserve_kem_key(conn, params) do
+    did = conn.assigns.did
+
+    case params["did"] do
+      did_or_nil when did_or_nil in [nil, did] ->
+        reserve_kem_key_for(conn, did)
+
+      _other ->
+        Xrpc.error(conn, 400, "InvalidRequest", "did does not match authenticated account")
+    end
+  end
+
+  defp reserve_kem_key_for(conn, did) do
+    case Pesque.Keys.ensure_kem(did) do
+      {:ok, %{did_key: did_key}} ->
+        json(conn, %{"kemKey" => did_key})
+
+      {:error, _reason} ->
+        Xrpc.error(conn, 500, "InternalServerError", "failed to reserve KEM key")
+    end
   end
 end

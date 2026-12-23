@@ -124,6 +124,9 @@ defmodule Pesque.Did do
     "did:key:" <> Pesque.Secp256k1.public_key_multibase(compressed_pub)
   end
 
+  @doc "The did:key identifier for a compressed P-256 KEM public key."
+  def kem_key_did(compressed_pub), do: Pesque.Crypto.P256.did_key(compressed_pub)
+
   @doc """
   The DID document for an account.
 
@@ -150,7 +153,7 @@ defmodule Pesque.Did do
 
     endpoint = Map.get(attrs, :endpoint, "https://" <> hostname)
 
-    document(did, handle, pub_multibase, endpoint)
+    document(did, handle, pub_multibase, endpoint, Map.get(attrs, :kem_pub_multibase))
   end
 
   @doc """
@@ -161,26 +164,61 @@ defmodule Pesque.Did do
   string rather than anything re-derived. `endpoint` is this server's PDS
   endpoint, the same one the genesis operation published.
   """
-  def plc_document(%{did: did, handle: handle, pub_multibase: pub_multibase, endpoint: endpoint}) do
-    document(did, handle, pub_multibase, endpoint)
+  def plc_document(
+        %{did: did, handle: handle, pub_multibase: pub_multibase, endpoint: endpoint} = attrs
+      ) do
+    document(did, handle, pub_multibase, endpoint, Map.get(attrs, :kem_pub_multibase))
   end
 
-  defp document(did, handle, pub_multibase, endpoint) do
+  defp document(did, handle, pub_multibase, endpoint, kem_pub_multibase) do
+    has_kem = is_binary(kem_pub_multibase) and kem_pub_multibase != ""
+
+    context =
+      if has_kem do
+        [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1",
+          "https://w3id.org/security/suites/ecdsa-2019/v1"
+        ]
+      else
+        [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ]
+      end
+
+    verification_method =
+      if has_kem do
+        [
+          %{
+            "id" => did <> "#atproto",
+            "type" => "Multikey",
+            "controller" => did,
+            "publicKeyMultibase" => pub_multibase
+          },
+          %{
+            "id" => did <> "#atproto_kem",
+            "type" => "Multikey",
+            "controller" => did,
+            "publicKeyMultibase" => kem_pub_multibase
+          }
+        ]
+      else
+        [
+          %{
+            "id" => did <> "#atproto",
+            "type" => "Multikey",
+            "controller" => did,
+            "publicKeyMultibase" => pub_multibase
+          }
+        ]
+      end
+
     %{
-      "@context" => [
-        "https://www.w3.org/ns/did/v1",
-        "https://w3id.org/security/multikey/v1"
-      ],
+      "@context" => context,
       "id" => did,
       "alsoKnownAs" => ["at://" <> handle],
-      "verificationMethod" => [
-        %{
-          "id" => did <> "#atproto",
-          "type" => "Multikey",
-          "controller" => did,
-          "publicKeyMultibase" => pub_multibase
-        }
-      ],
+      "verificationMethod" => verification_method,
       "service" => [
         %{
           "id" => "#atproto_pds",

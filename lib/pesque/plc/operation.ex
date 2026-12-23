@@ -53,10 +53,21 @@ defmodule Pesque.Plc.Operation do
   # The unsigned operation body for `attrs` and a previous CID or nil.
   @spec unsigned(map(), String.t() | nil) :: t()
   defp unsigned(attrs, prev) do
+    verification_methods = %{"atproto" => attrs.signing_key}
+
+    verification_methods =
+      case Map.get(attrs, :kem_key) do
+        kem_key when is_binary(kem_key) and kem_key != "" ->
+          Map.put(verification_methods, "atproto_kem", attrs.kem_key)
+
+        _ ->
+          verification_methods
+      end
+
     %{
       "type" => "plc_operation",
       "rotationKeys" => attrs.rotation_keys,
-      "verificationMethods" => %{"atproto" => attrs.signing_key},
+      "verificationMethods" => verification_methods,
       "alsoKnownAs" => ["at://" <> attrs.handle],
       "services" => %{
         "atproto_pds" => %{

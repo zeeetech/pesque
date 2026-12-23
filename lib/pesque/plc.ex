@@ -30,6 +30,7 @@ defmodule Pesque.Plc do
 
   alias Pesque.Accounts.Token
   alias Pesque.Accounts.User
+  alias Pesque.Crypto.P256
   alias Pesque.Did
   alias Pesque.Plc.Directory
   alias Pesque.Plc.Keys
@@ -59,9 +60,11 @@ defmodule Pesque.Plc do
   def mint(handle) do
     {repo_pub, repo_priv} = Secp256k1.generate_keypair()
     {rotation_pub, rotation_priv} = Secp256k1.generate_keypair()
+    {kem_pub, kem_priv} = P256.generate_keypair()
 
     attrs = %{
       signing_key: Did.key_did(repo_pub),
+      kem_key: P256.did_key(kem_pub),
       rotation_keys: [Did.key_did(rotation_pub)],
       handle: handle,
       pds: Pesque.service_endpoint()
@@ -70,6 +73,7 @@ defmodule Pesque.Plc do
     {op, did} = Operation.genesis(attrs, rotation_priv)
 
     with {:ok, key} <- claim_keys(did, repo_pub, repo_priv, rotation_pub, rotation_priv),
+         {:ok, _kem} <- Pesque.Keys.create_kem_exclusive(did, kem_pub, kem_priv),
          :ok <- submit(did, op) do
       {:ok, %{did: did, key: key, operation: JSON.encode!(op)}}
     else
@@ -128,9 +132,13 @@ defmodule Pesque.Plc do
   """
   def recommended_credentials(%User{} = user) do
     with {:ok, key} <- Pesque.Keys.ensure(user.did),
+         {:ok, kem} <- Pesque.Keys.ensure_kem(user.did),
          {:ok, rotation_keys} <- recommended_rotation_keys(user) do
       credentials = %{
-        "verificationMethods" => %{"atproto" => Did.key_did(key.pub)},
+        "verificationMethods" => %{
+          "atproto" => Did.key_did(key.pub),
+          "atproto_kem" => kem.did_key
+        },
         "services" => %{
           "atproto_pds" => %{
             "type" => "AtprotoPersonalDataServer",
@@ -347,10 +355,17 @@ defmodule Pesque.Plc do
 
   defp validate_endpoint(_operation), do: {:error, :plc_operation_invalid}
 
-  defp validate_signing_key(%User{} = user, %{"verificationMethods" => %{"atproto" => key}}) do
+  defp validate_signing_key(
+         %User{} = user,
+         %{"verificationMethods" => %{"atproto" => key} = methods}
+       ) do
     case Pesque.Keys.ensure(user.did) do
       {:ok, %{pub: pub}} ->
-        if key == Did.key_did(pub), do: :ok, else: {:error, :plc_signing_key_mismatch}
+        if key == Did.key_did(pub) do
+          validate_kem_key(user, methods)
+        else
+          {:error, :plc_signing_key_mismatch}
+        end
 
       {:error, _reason} ->
         {:error, :key_unavailable}
@@ -358,6 +373,27 @@ defmodule Pesque.Plc do
   end
 
   defp validate_signing_key(_user, _operation), do: {:error, :plc_operation_invalid}
+
+  defp validate_kem_key(%User{} = user, methods) do
+    if Map.has_key?(methods, "atproto_kem") do
+      case Pesque.Keys.load_kem(user.did) do
+        {:ok, kem_priv} ->
+          if methods["atproto_kem"] == P256.did_key(P256.public_from_private(kem_priv)) do
+            :ok
+          else
+            {:error, :plc_signing_key_mismatch}
+          end
+
+        {:error, :enoent} ->
+          {:error, :plc_signing_key_mismatch}
+
+        {:error, _reason} ->
+          {:error, :key_unavailable}
+      end
+    else
+      :ok
+    end
+  end
 
   defp validate_handle(%User{handle: handle}, %{"alsoKnownAs" => also_known_as})
        when is_list(also_known_as) do

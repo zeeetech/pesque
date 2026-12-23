@@ -158,6 +158,7 @@ defmodule PesqueWeb.Router do
     post "/com.atproto.server.deleteAccount", SessionController, :delete_account
     post "/com.atproto.server.deactivateAccount", SessionController, :deactivate_account
     post "/com.atproto.server.activateAccount", SessionController, :activate_account
+    post "/com.atproto.server.reserveKemKey", SessionController, :reserve_kem_key
 
     # An email change writes the account row, and both request endpoints mint a
     # code, so the email pair shares this scope's budget.

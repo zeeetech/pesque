@@ -179,10 +179,10 @@ defmodule Pesque.MultiAccountTest do
 
     assert Repo.aggregate(from(u in User, where: u.handle == ^handle), :count, :id) == 1
 
-    # Exactly one account was minted. A did:plc account has two key files (the
-    # repo signing key and the rotation key), and the loser's pair is cleaned
-    # up, so the winner's two remain.
-    assert length(key_files() -- before) == 2
+    # Exactly one account was minted. A did:plc account has three key files
+    # (the repo signing key, the rotation key, and the KEM key), and the
+    # loser's set is cleaned up, so the winner's three remain.
+    assert length(key_files() -- before) == 3
   end
 
   # single is single account by design, and its one account is the
@@ -203,7 +203,9 @@ defmodule Pesque.MultiAccountTest do
   end
 
   defp published(doc) do
-    [verification] = doc["verificationMethod"]
+    verification =
+      Enum.find(doc["verificationMethod"], &String.ends_with?(&1["id"], "#atproto"))
+
     verification["publicKeyMultibase"]
   end
 

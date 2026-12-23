@@ -17,12 +17,17 @@ defmodule Pesque.Identity do
   alias Pesque.Keys
 
   @pub_multibase {__MODULE__, :pub_multibase}
+  @kem_pub_multibase {__MODULE__, :kem_pub_multibase}
 
   @doc "Ensures the server signing key exists. Preparation only."
   def ensure! do
     case Keys.ensure(did()) do
-      {:ok, _key} -> :ok
-      {:error, reason} -> raise "the server signing key could not be prepared: #{inspect(reason)}"
+      {:ok, _key} ->
+        ensure_kem!()
+        :ok
+
+      {:error, reason} ->
+        raise "the server signing key could not be prepared: #{inspect(reason)}"
     end
   end
 
@@ -31,6 +36,7 @@ defmodule Pesque.Identity do
     case Keys.load(did()) do
       {:ok, priv} ->
         :persistent_term.put(@pub_multibase, Keys.public_key_multibase(priv))
+        load_kem!()
 
       {:error, reason} ->
         raise "the server signing key is unavailable (#{inspect(reason)}); run bin/server once to prepare the installation"
@@ -68,6 +74,9 @@ defmodule Pesque.Identity do
   @doc "The server signing key in multibase form, as published in that document."
   def public_key_multibase, do: :persistent_term.get(@pub_multibase)
 
+  @doc "The server KEM key in multibase form, as published in that document."
+  def kem_public_key_multibase, do: :persistent_term.get(@kem_pub_multibase, nil)
+
   defp identity do
     %{
       username: nil,
@@ -75,7 +84,28 @@ defmodule Pesque.Identity do
       port: Pesque.port(),
       handle_domain: Pesque.handle_domain(),
       handle: handle(),
-      pub_multibase: public_key_multibase()
+      pub_multibase: public_key_multibase(),
+      kem_pub_multibase: kem_public_key_multibase()
     }
+  end
+
+  defp ensure_kem! do
+    case Keys.ensure_kem(did()) do
+      {:ok, _kem} ->
+        :ok
+
+      {:error, reason} ->
+        raise "the server KEM key could not be prepared: #{inspect(reason)}"
+    end
+  end
+
+  defp load_kem! do
+    case Keys.ensure_kem(did()) do
+      {:ok, kem} ->
+        :persistent_term.put(@kem_pub_multibase, kem.pub_multibase)
+
+      {:error, reason} ->
+        raise "the server KEM key is unavailable: #{inspect(reason)}"
+    end
   end
 end

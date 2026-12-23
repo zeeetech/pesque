@@ -431,7 +431,9 @@ defmodule PesqueWeb.AuthorizationTest do
   defp ghost_handle, do: unique("ghost") <> ".localhost"
 
   defp published(doc) do
-    [verification] = doc["verificationMethod"]
+    verification =
+      Enum.find(doc["verificationMethod"], &String.ends_with?(&1["id"], "#atproto"))
+
     verification["publicKeyMultibase"]
   end
 end

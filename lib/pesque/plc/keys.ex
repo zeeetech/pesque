@@ -41,10 +41,11 @@ defmodule Pesque.Plc.Keys do
   @doc "Reads the rotation private key for a DID."
   def load_rotation(did), do: File.read(rotation_path(did))
 
-  @doc "Removes both key files for a DID, tolerating either being absent."
+  @doc "Removes all key files for a DID, tolerating any being absent."
   def delete(did) do
     _ = File.rm(rotation_path(did))
     _ = Keys.delete(did)
+    _ = Keys.delete_kem(did)
     :ok
   end
 
