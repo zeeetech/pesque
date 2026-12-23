@@ -341,6 +341,34 @@ defmodule PesqueWeb.Router do
     post "/app.bsky.actor.putPreferences", PreferencesController, :put_preferences
   end
 
+  scope "/xrpc", PesqueWeb.Xrpc do
+    pipe_through :read_limits
+
+    get "/com.atproto.space.getSpace", SpaceController, :get_space
+    get "/com.atproto.space.listSpaces", SpaceController, :list_spaces
+    get "/com.atproto.space.getRecord", SpaceController, :get_record
+    get "/com.atproto.space.listRecords", SpaceController, :list_records
+    get "/com.atproto.space.getBlob", SpaceController, :get_blob
+    get "/com.atproto.space.listBlobs", SpaceController, :list_blobs
+    get "/com.atproto.memberspace.listMembers", SpaceController, :list_members
+  end
+
+  scope "/xrpc", PesqueWeb.Xrpc do
+    pipe_through :write_limits
+
+    post "/com.atproto.space.createSpace", SpaceController, :create_space
+    post "/com.atproto.space.updateSpace", SpaceController, :update_space
+    post "/com.atproto.space.deleteSpace", SpaceController, :delete_space
+    post "/com.atproto.space.removeWriter", SpaceController, :remove_writer
+    post "/com.atproto.space.createRecord", SpaceController, :create_record
+    post "/com.atproto.space.putRecord", SpaceController, :put_record
+    post "/com.atproto.space.deleteRecord", SpaceController, :delete_record
+    post "/com.atproto.space.applyWrites", SpaceController, :apply_writes
+    post "/com.atproto.space.clearRecords", SpaceController, :clear_records
+    post "/com.atproto.memberspace.putMembers", SpaceController, :put_members
+    post "/com.atproto.memberspace.removeMembers", SpaceController, :remove_members
+  end
+
   # Everything else: a method this server does not implement. A call naming a
   # target with atproto-proxy is forwarded to it; a call naming none is 501.
   # This runs behind auth, so an unauthenticated unknown method answers 401 and

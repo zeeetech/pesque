@@ -352,6 +352,79 @@ defmodule PesqueWeb.Xrpc.Errors do
   def to_xrpc(:preferences_not_stored),
     do: {500, "InternalServerError", "preferences could not be stored"}
 
+  def to_xrpc(:invalid_space_uri),
+    do: {400, "InvalidSpaceUri", "invalid space URI"}
+
+  def to_xrpc(:space_not_found), do: {400, "SpaceNotFound", "space not found"}
+
+  def to_xrpc(:space_already_exists),
+    do: {400, "SpaceAlreadyExists", "space already exists"}
+
+  def to_xrpc(:space_deleted), do: {400, "SpaceDeleted", "space has been deleted"}
+
+  def to_xrpc(:unsupported_policy),
+    do: {400, "UnsupportedPolicy", "unsupported space policy"}
+
+  def to_xrpc(:invalid_policy), do: {400, "InvalidRequest", "invalid space policy"}
+
+  def to_xrpc(:invalid_members), do: {400, "InvalidRequest", "invalid members list"}
+
+  def to_xrpc(:not_memberspace),
+    do: {400, "InvalidRequest", "space does not use a memberspace policy"}
+
+  def to_xrpc(:app_not_authorized),
+    do: {400, "AppNotAuthorized", "application not authorized for this space"}
+
+  def to_xrpc(:not_authorized), do: {400, "NotAuthorized", "not authorized for this space"}
+
+  def to_xrpc(:forbidden_repo), do: {403, "Forbidden", "repo must match authenticated user"}
+
+  def to_xrpc(:policy_record_forbidden),
+    do: {400, "InvalidRequest", "cannot directly write policy records"}
+
+  def to_xrpc(:too_many_writes),
+    do: {400, "InvalidRequest", "too many writes (max 200)"}
+
+  def to_xrpc(:bad_record_swap), do: {400, "BadRecordSwap", "record CID did not match swapCid"}
+
+  def to_xrpc(:space_record_not_found),
+    do: {400, "RecordNotFound", "record not found"}
+
+  def to_xrpc(:space_record_already_exists),
+    do: {400, "RecordAlreadyExists", "record already exists"}
+
+  def to_xrpc(:future_rev),
+    do: {400, "FutureRev", "revision timestamp is too far in the future"}
+
+  def to_xrpc(:upstream_failure),
+    do: {502, "UpstreamFailure", "upstream managing app failed"}
+
+  def to_xrpc(:invalid_space_mac),
+    do: {400, "InvalidSpaceMac", "invalid space commit MAC"}
+
+  def to_xrpc(:invalid_credential),
+    do: {400, "InvalidCredential", "invalid space sync credential"}
+
+  def to_xrpc(:bad_space_audience),
+    do: {401, "BadSpaceAudience", "space credential audience mismatch"}
+
+  def to_xrpc(:invalid_delegation_token),
+    do: {400, "InvalidDelegationToken", "invalid delegation token"}
+
+  def to_xrpc(:registration_not_confirmed),
+    do: {400, "RegistrationNotConfirmed", "space notification registration not confirmed"}
+
+  def to_xrpc(:repo_deactivated),
+    do: {400, "RepoDeactivated", "space host account is deactivated"}
+
+  def to_xrpc(:blob_not_found), do: {404, "BlobNotFound", "Blob not found"}
+
+  def to_xrpc(:invalid_cid), do: {400, "InvalidRequest", "Invalid CID"}
+
+  def to_xrpc(:invalid_request), do: {400, "InvalidRequest", "Invalid request"}
+
+  def to_xrpc({:invalid_request, msg}), do: {400, "InvalidRequest", msg}
+
   # The WWW-Authenticate header RFC 9449 and the atproto profile require on a
   # refused request. It is what a client reads to tell the three failures
   # apart, so it is decided here next to the status rather than in the plug
@@ -364,6 +437,8 @@ defmodule PesqueWeb.Xrpc.Errors do
   def to_challenge(reason)
       when reason in [:rejected_token, :invalid_token, :expired_token, :unknown_account],
       do: ~s(DPoP error="invalid_token")
+
+  def to_challenge(:bad_space_audience), do: ~s(DPoP error="invalid_token")
 
   def to_challenge(:use_dpop_nonce),
     do:
