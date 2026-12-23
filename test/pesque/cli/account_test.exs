@@ -36,6 +36,20 @@ defmodule Pesque.Cli.AccountTest do
     %{user: user}
   end
 
+  describe "account help" do
+    test "answers the group usage for -h and help" do
+      assert {:help, text} = Account.run(["-h"])
+      assert text =~ "usage: pesque account <subcommand>"
+
+      assert {:help, ^text} = Account.run(["help"])
+    end
+
+    test "answers the subcommand usage for help <sub>" do
+      assert {:help, text} = Account.run(["help", "create"])
+      assert text =~ "usage: pesque account create"
+    end
+  end
+
   describe "account list --status" do
     test "answers the accounts that can write, and not the deactivated one", %{user: user} do
       {:ok, other} = Accounts.create_account(other_handle(), "bob@localhost", @password)
@@ -95,7 +109,7 @@ defmodule Pesque.Cli.AccountTest do
       refute output =~ other.did
     end
 
-    test "composes with --status, and a miss answers the header alone", %{user: user} do
+    test "composes with --status, and a miss names the empty case", %{user: user} do
       output =
         capture(fn ->
           assert :ok =
@@ -103,6 +117,22 @@ defmodule Pesque.Cli.AccountTest do
         end)
 
       refute output =~ user.did
+      assert output =~ "no accounts found"
+      refute output =~ "deactivated at"
+    end
+  end
+
+  describe "account list empty" do
+    test "answers prose, while --json answers an empty accounts array", %{user: user} do
+      missing = "missing-" <> user.did
+
+      output = capture(fn -> assert :ok = Account.run(["list", "--grep", missing]) end)
+      assert output == "no accounts found\n"
+
+      output =
+        capture(fn -> assert :ok = Account.run(["list", "--grep", missing, "--json"]) end)
+
+      assert {:ok, %{"accounts" => []}} = JSON.decode(output)
     end
   end
 
@@ -265,6 +295,23 @@ defmodule Pesque.Cli.AccountTest do
         end)
 
       assert {:ok, %{"app_passwords" => []}} = JSON.decode(output)
+    end
+  end
+
+  describe "control-socket fallback" do
+    test "notes on stderr, leaving stdout to the verb", %{user: user} do
+      stderr =
+        ExUnit.CaptureIO.capture_io(:stderr, fn ->
+          stdout =
+            capture(fn ->
+              assert :ok = Account.run(["takedown", "--did", user.did])
+            end)
+
+          assert stdout =~ "deactivated"
+          refute stdout =~ "live server is not running"
+        end)
+
+      assert stderr =~ "live server is not running; applying directly to database"
     end
   end
 

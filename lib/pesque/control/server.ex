@@ -269,8 +269,8 @@ defmodule Pesque.Control.Server do
     if Pesque.crawlers() == [] do
       {:error, :no_crawler_configured}
     else
-      Pesque.Crawl.request_all()
-      {:ok, %{"status" => "requested"}}
+      results = Pesque.Crawl.request_all_results()
+      {:ok, %{"results" => Enum.map(results, &crawl_result_json/1)}}
     end
   end
 
@@ -340,6 +340,14 @@ defmodule Pesque.Control.Server do
 
   defp invite_group(%{account: account, codes: codes}) do
     %{"account" => account, "codes" => codes}
+  end
+
+  defp crawl_result_json(%{crawler: crawler, status: status} = result) do
+    %{
+      "crawler" => crawler,
+      "ok" => status == :ok,
+      "error" => if(status == :error, do: reason_string(Map.get(result, :reason)), else: nil)
+    }
   end
 
   defp response({:ok, result}), do: %{"ok" => true, "result" => json_value(result)}

@@ -17,6 +17,10 @@ defmodule Pesque.Cli.Config do
   @template_usage "usage: pesque config template [--out PATH]"
 
   def run(["--help"]), do: {:help, @usage}
+  def run(["-h"]), do: {:help, @usage}
+  def run(["help", "validate"]), do: {:help, @validate_usage}
+  def run(["help", "template"]), do: {:help, @template_usage}
+  def run(["help"]), do: {:help, @usage}
 
   def run(["validate" | argv]) do
     with {:ok, _opts, []} <- Input.options(argv, [], @validate_usage),

@@ -15,6 +15,8 @@ defmodule Pesque.Cli.Input do
   a usage error, so it answers `{:help, usage}`, the most specific usage the
   calling clause knows, which prints on stdout and exits 0.
   """
+  def help_requested?(argv), do: argv in [["--help"], ["-h"], ["help"]]
+
   def options(argv, strict, usage, allow_positional \\ false) do
     if "--help" in argv or "-h" in argv do
       {:help, usage}
@@ -26,8 +28,8 @@ defmodule Pesque.Cli.Input do
   defp parse(argv, strict, usage, allow_positional) do
     case OptionParser.parse(argv, strict: strict) do
       {_opts, _args, invalid} when invalid != [] ->
-        flags = Enum.map_join(invalid, ", ", fn {flag, _value} -> flag end)
-        {:usage, "unknown option: #{flags}\n\n" <> usage}
+        errors = Enum.map_join(invalid, "\n", &invalid_option(&1, strict))
+        {:usage, errors <> "\n\n" <> usage}
 
       {opts, args, _invalid} ->
         if args == [] or allow_positional do
@@ -36,6 +38,27 @@ defmodule Pesque.Cli.Input do
           {:usage, "unexpected argument: #{hd(args)}\n\n" <> usage}
         end
     end
+  end
+
+  defp invalid_option({flag, value}, strict) do
+    case strict_option(flag, strict) do
+      nil ->
+        "unknown option: #{flag}"
+
+      {_key, type} when value == nil ->
+        "missing value for #{flag} (expected #{type})"
+
+      {_key, type} ->
+        "invalid value for #{flag}: #{inspect(value)} (expected #{type})"
+    end
+  end
+
+  # Match the argv spelling against a known atom's spelling, so a flag can be
+  # identified without ever turning untrusted argv into an atom.
+  defp strict_option(flag, strict) do
+    Enum.find(strict, fn {key, _type} ->
+      "--" <> String.replace(Atom.to_string(key), "_", "-") == flag
+    end)
   end
 
   @doc """
@@ -56,6 +79,30 @@ defmodule Pesque.Cli.Input do
   """
   def password(prompt \\ "password: ", prompt_fun \\ &no_echo_line/1) do
     prompt_fun.(prompt)
+  end
+
+  @doc """
+  Asks a yes/no question, unless `yes: true` already answered it for a
+  non-interactive run. Anything other than an explicit yes is `:aborted`.
+  """
+  def confirm(prompt, opts \\ []) do
+    if Keyword.get(opts, :yes) == true do
+      :ok
+    else
+      prompt_fun = Keyword.get(opts, :prompt_fun, &echo_line/1)
+
+      case prompt_fun.(prompt) do
+        {:ok, answer} ->
+          if String.downcase(String.trim(answer)) in ["y", "yes"] do
+            :ok
+          else
+            {:error, :aborted}
+          end
+
+        {:error, :no_input} ->
+          {:error, :aborted}
+      end
+    end
   end
 
   defp flag_or_env(opts, flag, env) do
@@ -79,7 +126,9 @@ defmodule Pesque.Cli.Input do
   # An echoed read for values that are not secrets. :eof is what a closed
   # stdin answers: refuse rather than pretend nothing was asked.
   defp echo_line(prompt) do
-    case IO.gets(prompt) do
+    IO.write(:stderr, prompt)
+
+    case IO.gets("") do
       :eof -> {:error, :no_input}
       line -> {:ok, String.trim(line)}
     end
@@ -101,7 +150,7 @@ defmodule Pesque.Cli.Input do
 
   defp no_echo_read(prompt) do
     if function_exported?(:io, :get_password, 0) do
-      IO.write(prompt)
+      IO.write(:stderr, prompt)
 
       try do
         case :io.get_password() do

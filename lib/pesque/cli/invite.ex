@@ -15,6 +15,9 @@ defmodule Pesque.Cli.Invite do
   @usage "usage: pesque invite create [--count N] [--uses N] [--for DID]"
 
   def run(["--help"]), do: {:help, @usage}
+  def run(["-h"]), do: {:help, @usage}
+  def run(["help", "create"]), do: {:help, @usage}
+  def run(["help"]), do: {:help, @usage}
 
   def run(["create" | argv]) do
     with {:ok, opts, []} <-
@@ -38,6 +41,8 @@ defmodule Pesque.Cli.Invite do
           )
 
         {:error, :unavailable} ->
+          Pesque.Cli.Debug.note("live server is not running; applying directly to database")
+
           case Accounts.create_invite_codes(count, uses, for_dids) do
             {:ok, groups} ->
               print_groups(groups, uses)

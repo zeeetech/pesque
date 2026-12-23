@@ -16,6 +16,36 @@ defmodule Pesque.Cli.InviteTest do
     :ok
   end
 
+  describe "invite help" do
+    test "answers the usage for -h and help" do
+      assert {:help, text} = Invite.run(["-h"])
+      assert text =~ "usage: pesque invite create"
+
+      assert {:help, ^text} = Invite.run(["help"])
+    end
+  end
+
+  describe "invite create validation" do
+    test "--count 0 answers invalid_code_count" do
+      ExUnit.CaptureIO.capture_io(:stderr, fn ->
+        assert {:error, :invalid_code_count} = Invite.run(["create", "--count", "0"])
+      end)
+    end
+
+    test "--uses 0 answers invalid_use_count" do
+      ExUnit.CaptureIO.capture_io(:stderr, fn ->
+        assert {:error, :invalid_use_count} = Invite.run(["create", "--uses", "0"])
+      end)
+    end
+
+    test "--count abc is usage naming the invalid value" do
+      assert {:usage, text} = Invite.run(["create", "--count", "abc"])
+      assert text =~ "invalid value for --count"
+      assert text =~ "\"abc\""
+      assert text =~ "usage: pesque invite create"
+    end
+  end
+
   test "under multi each code prints as the ready signup link" do
     put_mode(:multi)
 

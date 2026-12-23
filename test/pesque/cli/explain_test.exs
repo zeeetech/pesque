@@ -8,10 +8,22 @@ defmodule Pesque.Cli.ExplainTest do
 
   use ExUnit.Case, async: false
 
+  alias Pesque.Cli.Debug
   alias Pesque.Cli.Explain
 
   setup do
     Gettext.put_locale(PesqueWeb.Gettext, "en")
+    Debug.put(false)
+
+    previous_debug = System.get_env("PESQUE_DEBUG")
+    System.delete_env("PESQUE_DEBUG")
+
+    on_exit(fn ->
+      if previous_debug,
+        do: System.put_env("PESQUE_DEBUG", previous_debug),
+        else: System.delete_env("PESQUE_DEBUG")
+    end)
+
     :ok
   end
 
@@ -35,6 +47,46 @@ defmodule Pesque.Cli.ExplainTest do
       assert %{next: nil} = Explain.for_reason(:password_too_short)
       assert %{next: nil} = Explain.for_reason(:account_exists)
       assert %{next: nil} = Explain.for_reason({:unwritable, "/tmp/x", :eacces})
+    end
+
+    test "explains the CLI and control-socket domain failures" do
+      explanations = [
+        {:invalid_code_count, "invite code count must be between 1 and 1000", nil},
+        {:invalid_use_count, "invite use count must be between 1 and 1000", nil},
+        {:invalid_arguments, "invalid arguments were sent to the server", nil},
+        {:wrong_account_did, "the target account does not match the deletion request", nil},
+        {:app_password_name_required, "an app password name is required",
+         "pass --name NAME or set APP_PASSWORD_NAME"},
+        {:invalid_token, "the confirmation token is invalid or expired", nil},
+        {:delete_failed, "could not delete the account", nil},
+        {:live_server_running, "the live server is currently running",
+         "stop the server before restoring, then run restore again"},
+        {:aborted, "operation cancelled", nil},
+        {:crawl_failed, "none of the configured relays accepted the crawl request",
+         "check the relay URLs, proxy, and network connectivity, then try again"}
+      ]
+
+      for {reason, problem, next} <- explanations do
+        assert %{problem: ^problem, next: ^next, detail: nil} =
+                 Explain.for_reason(reason)
+      end
+    end
+
+    test "explains a control-socket failure with the underlying reason" do
+      assert %{
+               problem: "could not communicate with the live server control socket",
+               next:
+                 "check that the server is healthy and the control socket permissions are valid",
+               detail: ":timeout"
+             } = Explain.for_reason({:socket, :timeout})
+    end
+
+    test "explains an unknown remote error string" do
+      assert %{
+               problem: "the live server returned an error: something strange",
+               next: "check the server logs for details",
+               detail: nil
+             } = Explain.for_reason({:remote_error, "something strange"})
     end
 
     test "names the old PDS's own message, so a bare status is not all a caller sees" do
@@ -105,6 +157,20 @@ defmodule Pesque.Cli.ExplainTest do
 
     test "the fallback renders the detail line too" do
       assert Explain.render({:unexpected, 42}) =~ "\n  {:unexpected, 42}"
+    end
+
+    test "debug adds the raw reason to a known error" do
+      Debug.put(true)
+
+      assert Explain.render(:email_required) ==
+               "an email address is required\n  :email_required"
+    end
+
+    test "PESQUE_DEBUG=1 adds the raw reason to a known error" do
+      System.put_env("PESQUE_DEBUG", "1")
+
+      assert Explain.render(:delete_failed) ==
+               "could not delete the account\n  :delete_failed"
     end
   end
 

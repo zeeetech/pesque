@@ -14,6 +14,7 @@ defmodule Pesque.Cli do
     Backup,
     Config,
     Crawl,
+    Debug,
     Doctor,
     Explain,
     Invite,
@@ -53,9 +54,32 @@ defmodule Pesque.Cli do
   dispatches. `main/0` and the mix tasks both come through here.
   """
   def run(argv) do
+    {debug?, argv} = extract_debug(argv)
+    Debug.put(debug?)
     Locale.put()
+    Debug.log("dispatching: #{inspect(argv)}")
     dispatch(argv)
   end
+
+  defp extract_debug(argv) do
+    {debug?, argv} =
+      Enum.reduce(argv, {false, []}, fn
+        "--debug", {_debug?, rest} -> {true, rest}
+        arg, {debug?, rest} -> {debug?, [arg | rest]}
+      end)
+
+    {debug?, Enum.reverse(argv)}
+  end
+
+  defp dispatch(["--help"]), do: {:help, usage()}
+  defp dispatch(["-h"]), do: {:help, usage()}
+  defp dispatch(["help"]), do: {:help, usage()}
+
+  defp dispatch(["help", verb | rest]) when verb in @verbs do
+    dispatch([verb | rest ++ ["--help"]])
+  end
+
+  defp dispatch(["help", unknown | _rest]), do: unknown_command(unknown)
 
   defp dispatch(["account" | rest]), do: Account.run(rest)
   defp dispatch(["invite" | rest]), do: Invite.run(rest)
@@ -67,7 +91,32 @@ defmodule Pesque.Cli do
   defp dispatch(["config" | rest]), do: Config.run(rest)
   defp dispatch(["crawl" | rest]), do: Crawl.run(rest)
   defp dispatch([]), do: {:usage, usage()}
-  defp dispatch([unknown | _]), do: {:usage, "unknown command: #{unknown}\n\n" <> usage()}
+
+  defp dispatch([unknown | _rest]), do: unknown_command(unknown)
+
+  defp unknown_command(command) do
+    suggestion =
+      case closest_verb(command) do
+        nil -> ""
+        verb -> "did you mean: #{verb}?\n\n"
+      end
+
+    {:usage, "unknown command: #{command}\n\n" <> suggestion <> usage()}
+  end
+
+  defp closest_verb(command) do
+    @verbs
+    |> Enum.map(&{&1, String.jaro_distance(command, &1)})
+    |> Enum.reduce(nil, fn
+      {verb, score}, nil when score >= 0.75 -> {verb, score}
+      {verb, score}, {_best_verb, best_score} when score > best_score -> {verb, score}
+      _candidate, best -> best
+    end)
+    |> case do
+      nil -> nil
+      {verb, _score} -> verb
+    end
+  end
 
   @doc """
   The verb menu. The passwords line is the contract: no `--password VALUE`
@@ -94,7 +143,7 @@ defmodule Pesque.Cli do
       doctor
       status
       backup [--out DIR]
-      restore (--archive PATH | PATH) [--dry-run]
+      restore (--archive PATH | PATH) [--dry-run] [--yes]
       config validate
       config template [--out PATH]
       crawl request
@@ -102,6 +151,9 @@ defmodule Pesque.Cli do
     The read verbs (account list, account show, account app-passwords,
     status) take --json for machine-readable output on stdout; every verb
     takes --help for its usage.
+
+    Pass --debug (or set PESQUE_DEBUG=1) to print dispatch and control-socket
+    diagnostics on stderr.
 
     Passwords come from a no-echo prompt, or from a line on stdin so they
     can be piped, never argv or the environment.

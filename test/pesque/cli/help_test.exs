@@ -11,6 +11,15 @@ defmodule Pesque.Cli.HelpTest do
 
   alias Pesque.Cli
 
+  test "root help answers for --help, -h and help" do
+    for argv <- [["--help"], ["-h"], ["help"]] do
+      assert {:help, text} = Cli.run(argv)
+      assert text =~ "usage: pesque <verb>"
+      assert text =~ "--debug"
+      assert text =~ "PESQUE_DEBUG=1"
+    end
+  end
+
   test "every verb answers --help with its usage" do
     for verb <- Cli.verbs() do
       assert {:help, text} = Cli.run([verb, "--help"])
@@ -40,6 +49,18 @@ defmodule Pesque.Cli.HelpTest do
     assert {:help, validate} = Cli.run(["config", "validate", "--help"])
     assert validate =~ "usage: pesque config validate"
     refute validate =~ "template"
+  end
+
+  test "help <verb> forwards to the verb's help" do
+    assert Cli.run(["help", "account"]) == Cli.run(["account", "--help"])
+    assert Cli.run(["help", "account", "create"]) == Cli.run(["account", "create", "--help"])
+    assert Cli.run(["help", "status"]) == {:help, "usage: pesque status"}
+  end
+
+  test "help with an unknown verb names the typo" do
+    assert {:usage, text} = Cli.run(["help", "statuss"])
+    assert text =~ "unknown command: statuss"
+    assert text =~ "did you mean: status?"
   end
 
   test "a flat verb answers --help with its own usage" do

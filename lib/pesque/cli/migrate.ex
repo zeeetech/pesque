@@ -43,10 +43,7 @@ defmodule Pesque.Cli.Migrate do
         {:ok, token} ->
           case Migrate.run(base ++ [plc_token: token]) do
             :ok ->
-              with :ok <- notify_live_node(handle) do
-                IO.puts("migration complete")
-                :ok
-              end
+              finish_migration(handle)
 
             {:error, reason} ->
               {:error, reason}
@@ -55,6 +52,24 @@ defmodule Pesque.Cli.Migrate do
         :no_value ->
           request_plc_code(base, handle)
       end
+    end
+  end
+
+  @doc false
+  def finish_migration(handle, notify \\ &notify_live_node/1) do
+    case notify.(handle) do
+      :ok ->
+        IO.puts("migration complete")
+        :ok
+
+      {:error, reason} ->
+        IO.puts(
+          :stderr,
+          "warning: migration succeeded, but could not notify the live server (#{inspect(reason)}); restart the server to pick up the migrated account"
+        )
+
+        IO.puts("migration complete")
+        :ok
     end
   end
 
