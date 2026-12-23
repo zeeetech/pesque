@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.0](https://github.com/zeeetech/pesque/compare/pesque-v1.21.0...pesque-v1.21.0) (2026-12-23)
+
+
+### Bug Fixes
+
+* pass --yesy flag on docker smoke ([db8132b](https://github.com/zeeetech/pesque/commit/db8132b15e34f83ca680978aff7106b84a2fe276))
+
 ## [1.21.0](https://github.com/zeeetech/pesque/compare/pesque-v1.20.0...pesque-v1.21.0) (2026-12-23)
 
 
