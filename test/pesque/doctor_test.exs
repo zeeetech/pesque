@@ -156,6 +156,42 @@ defmodule Pesque.DoctorTest do
     :ok
   end
 
+  defp start_fragmented_websocket_server(chunks) do
+    {:ok, listen} =
+      :gen_tcp.listen(0, [
+        :binary,
+        :inet6,
+        ip: {0, 0, 0, 0, 0, 0, 0, 1},
+        packet: :raw,
+        active: false,
+        reuseaddr: true
+      ])
+
+    {:ok, {_address, port}} = :inet.sockname(listen)
+    parent = self()
+
+    server =
+      spawn_link(fn ->
+        {:ok, socket} = :gen_tcp.accept(listen, 5_000)
+        {:ok, _request} = :gen_tcp.recv(socket, 0, 5_000)
+
+        Enum.each(chunks, fn chunk ->
+          :ok = :gen_tcp.send(socket, chunk)
+          Process.sleep(100)
+        end)
+
+        send(parent, :websocket_response_sent)
+        :gen_tcp.close(socket)
+      end)
+
+    on_exit(fn ->
+      Process.exit(server, :kill)
+      :gen_tcp.close(listen)
+    end)
+
+    port
+  end
+
   defp insert_blob(did, cid) do
     RepoStore.put_blob!(did, cid, "text/plain", 3)
     {did, cid}
@@ -278,20 +314,33 @@ defmodule Pesque.DoctorTest do
     assert status(socket_error, "live node") == :fail
   end
 
-  test "deep mode evaluates the live status seam only once" do
+  test "relay refreshes live status while local node keeps the first sample" do
     parent = self()
+    calls = :counters.new(1, [])
 
     live_status = fn ->
-      send(parent, :live_status_called)
-      {:ok, %{"repo_servers" => 1, "firehose_subscribers" => 2, "last_seq" => 42}}
+      :counters.add(calls, 1, 1)
+      call = :counters.get(calls, 1)
+      seq = if call == 1, do: 42, else: 500
+      send(parent, {:live_status_called, call})
+      {:ok, %{"repo_servers" => 1, "firehose_subscribers" => 2, "last_seq" => seq}}
     end
 
-    results = all_ok(live_status: live_status)
+    http = fn url ->
+      if String.contains?(url, "getHostStatus"),
+        do: {:ok, 200, JSON.encode!(host_status(1, 42))},
+        else: http_ok().(url)
+    end
 
-    assert_received :live_status_called
-    refute_received :live_status_called
-    assert status(results, "live node") == :ok
-    assert status(results, "relay") == :ok
+    results = all_ok(http: http, live_status: live_status)
+
+    assert_received {:live_status_called, 1}
+    assert_received {:live_status_called, 2}
+    refute_received {:live_status_called, _call}
+
+    assert detail(results, "live node") =~ "last_seq=42"
+    assert status(results, "relay") == :warn
+    assert detail(results, "relay") =~ "is behind live seq (42 vs 500)"
   end
 
   test "database pending migrations and bad quick check fail" do
@@ -378,6 +427,33 @@ defmodule Pesque.DoctorTest do
     assert detail(results, "account keys") =~ "1 account key(s)"
   end
 
+  test "account keys warn when signing or rotation key stats fail" do
+    did = "did:plc:keyinspection#{System.unique_integer([:positive])}"
+    create_signing_key(did)
+    create_rotation_key(did)
+    insert_user(did: did)
+
+    signing_path = Keys.path(did)
+    rotation_path = PlcKeys.rotation_path(did)
+
+    perm_stat = fn path ->
+      cond do
+        path == signing_path -> {:error, :eacces}
+        path == rotation_path -> {:error, :eio}
+        true -> File.stat(path)
+      end
+    end
+
+    results = all_ok(perm_stat: perm_stat)
+
+    assert status(results, "account keys") == :warn
+    assert detail(results, "account keys") =~ "cannot inspect account signing key"
+    assert detail(results, "account keys") =~ "cannot inspect account rotation key"
+    assert detail(results, "account keys") =~ "eacces"
+    assert detail(results, "account keys") =~ "eio"
+    refute detail(results, "account keys") =~ "present and private"
+  end
+
   test "blobs fail when a row has no file on disk" do
     did = "did:plc:missingblob#{System.unique_integer([:positive])}"
     insert_blob(did, "bafy-missing-blob")
@@ -418,6 +494,29 @@ defmodule Pesque.DoctorTest do
     assert status(results, "oauth metadata") == :fail
     assert detail(results, "oauth metadata") =~ "oauth-authorization-server"
     assert detail(results, "oauth metadata") =~ "issuer"
+  end
+
+  test "oauth metadata fails when jwks_uri is not the advertised JWKS endpoint" do
+    http = fn url ->
+      if String.ends_with?(url, "/.well-known/oauth-authorization-server") do
+        document =
+          Map.put(
+            Pesque.OAuth.metadata(),
+            "jwks_uri",
+            "https://evil.example/oauth/jwks.json"
+          )
+
+        {:ok, 200, JSON.encode!(document)}
+      else
+        http_ok().(url)
+      end
+    end
+
+    results = all_ok(http: http)
+
+    assert status(results, "oauth metadata") == :fail
+    assert detail(results, "oauth metadata") =~ "jwks_uri is"
+    assert detail(results, "oauth metadata") =~ "expected #{Pesque.base_url()}/oauth/jwks.json"
   end
 
   test "oauth metadata fails when protected resource omits authorization_servers" do
@@ -473,6 +572,21 @@ defmodule Pesque.DoctorTest do
 
     assert status(results, "firehose") == :fail
     assert detail(results, "firehose") =~ "upgrade failed"
+  end
+
+  test "firehose reads a fragmented 101 response from an IPv6-only host" do
+    port =
+      start_fragmented_websocket_server([
+        "HTTP/1.1 ",
+        "101 Switching",
+        " Protocols\r\n"
+      ])
+
+    put_env(:public_url, "http://[::1]:#{port}")
+    results = Doctor.detailed_checks(Keyword.delete(deep_opts(), :ws_probe))
+
+    assert status(results, "firehose") == :ok
+    assert_receive :websocket_response_sent, 5_000
   end
 
   test "handles fail for a hosted active account handle" do

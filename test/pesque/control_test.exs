@@ -236,7 +236,10 @@ defmodule Pesque.ControlTest do
         {:reuseaddr, true}
       ])
 
-    on_exit(fn -> :gen_tcp.close(listener) end)
+    on_exit(fn ->
+      :gen_tcp.close(listener)
+      File.rm(path)
+    end)
 
     pid =
       spawn(fn ->

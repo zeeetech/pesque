@@ -46,7 +46,8 @@ defmodule Pesque.Cli.Restore do
 
   defp restore_after_checks(archive, opts, deps) do
     with :ok <- ensure_stopped(deps),
-         :ok <- confirm_restore(archive, opts[:yes], deps) do
+         :ok <- confirm_restore(archive, opts[:yes], deps),
+         :ok <- ensure_stopped(deps) do
       restore_fun(deps).(archive)
     end
   end

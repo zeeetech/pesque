@@ -82,7 +82,9 @@ defmodule Pesque.Cli.Input do
   end
 
   @doc """
-  Reads a password and, on a terminal, asks again and refuses a mismatch.
+  Reads a password and, when stdin is a terminal, asks again and refuses a
+  mismatch. The terminal check is on stdin, so a piped line stays one line even
+  when stdout is a terminal.
 
   `interactive: false` is the piped-stdin shape: only one line is consumed,
   so `echo secret | pesque account create ...` keeps working. The prompts are
@@ -90,7 +92,12 @@ defmodule Pesque.Cli.Input do
   """
   def password_confirm(prompt, confirm_prompt \\ "Confirm password: ", opts \\ []) do
     prompt_fun = Keyword.get(opts, :prompt_fun, &no_echo_line/1)
-    interactive = Keyword.get(opts, :interactive, match?({:ok, _}, :io.columns()))
+
+    interactive =
+      case Keyword.fetch(opts, :interactive) do
+        {:ok, interactive} -> interactive
+        :error -> stdin_terminal?(opts)
+      end
 
     with {:ok, first} <- password(prompt, prompt_fun) do
       if interactive do
@@ -103,6 +110,22 @@ defmodule Pesque.Cli.Input do
         {:ok, first}
       end
     end
+  end
+
+  defp stdin_terminal?(opts) do
+    case Keyword.get(opts, :stdin_terminal?, &io_stdin_terminal?/0) do
+      fun when is_function(fun, 0) -> fun.()
+      value -> value == true
+    end
+  end
+
+  defp io_stdin_terminal? do
+    case :io.getopts() do
+      opts when is_list(opts) -> Keyword.get(opts, :stdin, false) == true
+      _ -> false
+    end
+  catch
+    _kind, _reason -> false
   end
 
   @doc """

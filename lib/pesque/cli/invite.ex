@@ -212,13 +212,14 @@ defmodule Pesque.Cli.Invite do
   defp invite_header do
     String.pad_trailing("CODE", @code_width) <>
       String.pad_trailing("USES", @uses_width) <>
-      String.pad_trailing("FOR", @for_width) <> "CREATED"
+      String.pad_trailing("FOR", @for_width) <> " CREATED"
   end
 
   defp print_invite_row(invite) do
     (String.pad_trailing(invite.code, @code_width) <>
        String.pad_trailing("#{invite.uses}/#{invite.use_count}", @uses_width) <>
        String.pad_trailing(for_label(invite.for_accounts), @for_width) <>
+       " " <>
        stamp(invite.inserted_at))
     |> IO.puts()
   end

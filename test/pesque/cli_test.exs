@@ -10,6 +10,7 @@ defmodule Pesque.CliTest do
   alias Pesque.Accounts
   alias Pesque.Cli
   alias Pesque.Cli.Debug
+  alias Pesque.Cli.Runtime
 
   describe "dispatch totality" do
     test "every verb answers usage for arguments nothing can parse" do
@@ -54,6 +55,54 @@ defmodule Pesque.CliTest do
       assert {:usage, _text} = Cli.run(["bogus"])
       refute Debug.enabled?()
       assert Process.get(:pesque_cli_debug) == false
+    end
+
+    test "debug dispatch redacts credential option values in both argv forms" do
+      stderr =
+        ExUnit.CaptureIO.capture_io(:stderr, fn ->
+          assert {:help, _text} =
+                   Cli.run(["--debug", "migrate", "--plc-token", "plc-secret", "--help"])
+
+          assert {:help, _text} =
+                   Cli.run([
+                     "--debug",
+                     "invite",
+                     "revoke",
+                     "--code=invite-secret",
+                     "--help"
+                   ])
+        end)
+
+      assert stderr =~ ~s(dispatching: ["migrate", "--plc-token", "[REDACTED]", "--help"])
+      assert stderr =~ ~s(dispatching: ["invite", "revoke", "--code=[REDACTED]", "--help"])
+      refute stderr =~ "plc-secret"
+      refute stderr =~ "invite-secret"
+    end
+  end
+
+  describe "runtime logging" do
+    test "routes the default logger to stderr without losing its configuration" do
+      original = :logger.get_handler_config(:default)
+      on_exit(fn -> restore_default_handler(original) end)
+
+      :ok =
+        put_default_handler(%{
+          level: :all,
+          filters: [],
+          filter_default: :log,
+          formatter: {Logger.Formatter, Logger.Formatter.new()},
+          config: %{type: :standard_io}
+        })
+
+      {:ok, before} = :logger.get_handler_config(:default)
+      assert :ok = Runtime.route_logs_to_stderr()
+
+      {:ok, routed} = :logger.get_handler_config(:default)
+      assert routed.config.type == :standard_error
+      assert routed.level == before.level
+      assert routed.filters == before.filters
+      assert routed.filter_default == before.filter_default
+      assert routed.formatter == before.formatter
     end
   end
 
@@ -351,4 +400,13 @@ defmodule Pesque.CliTest do
   defp restore_env(name, previous) do
     if previous, do: System.put_env(name, previous), else: System.delete_env(name)
   end
+
+  defp put_default_handler(handler) do
+    _ = :logger.remove_handler(:default)
+
+    :ok = :logger.add_handler(:default, :logger_std_h, Map.drop(handler, [:id, :module]))
+  end
+
+  defp restore_default_handler({:ok, handler}), do: put_default_handler(handler)
+  defp restore_default_handler(_missing), do: :logger.remove_handler(:default)
 end

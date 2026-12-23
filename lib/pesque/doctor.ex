@@ -56,6 +56,8 @@ defmodule Pesque.Doctor do
 
   @storage_fail_hint "fix the reported permissions or missing files, free disk space, and rerun pesque doctor"
   @storage_warn_hint "restrict group/other access (chmod 700 directories and chmod 600 private files)"
+  @websocket_connect_timeout 5_000
+  @websocket_status_line_limit 8_192
 
   @doc """
   Runs every applicable check and answers a list of detailed result maps.
@@ -178,7 +180,10 @@ defmodule Pesque.Doctor do
     Debug.log("doctor live status probe")
     status = safe_call(context.live_status, [])
     Debug.log("doctor live status result: #{inspect(status)}")
-    Map.put(context, :live_status, status)
+
+    context
+    |> Map.put(:live_status_probe, context.live_status)
+    |> Map.put(:live_status, status)
   end
 
   defp local_checks(context) do
@@ -216,6 +221,13 @@ defmodule Pesque.Doctor do
   end
 
   defp relay_checks(context), do: [relay_check(context)]
+
+  defp refresh_live_status(context) do
+    Debug.log("doctor relay live status probe")
+    status = safe_call(context.live_status_probe, [])
+    Debug.log("doctor relay live status result: #{inspect(status)}")
+    status
+  end
 
   defp result(group, title, status, detail, hint \\ nil) do
     %{group: group, title: title, status: status, detail: detail, hint: hint}
@@ -657,27 +669,26 @@ defmodule Pesque.Doctor do
   end
 
   defp account_keys_result(users, perm_stat) do
-    missing_signing = Enum.reject(users, &File.exists?(Pesque.Keys.path(&1.did)))
+    inspected =
+      Enum.flat_map(users, fn user ->
+        [{user, :signing, Pesque.Keys.path(user.did)}] ++
+          if(plc_user?(user), do: [{user, :rotation, PlcKeys.rotation_path(user.did)}], else: [])
+      end)
+      |> Enum.map(fn {user, kind, path} -> {user, kind, path, file_mode(perm_stat, path)} end)
 
-    plc_users = Enum.filter(users, &plc_user?/1)
-    missing_rotation = Enum.reject(plc_users, &File.exists?(PlcKeys.rotation_path(&1.did)))
+    missing_signing =
+      for {user, :signing, _path, {:error, :enoent}} <- inspected, do: user
+
+    missing_rotation =
+      for {user, :rotation, _path, {:error, :enoent}} <- inspected, do: user
+
+    inspection_warnings =
+      for {user, kind, path, {:error, reason}} <- inspected, reason != :enoent do
+        "cannot inspect account #{kind} key for #{user.did} at #{path}: #{inspect(reason)}"
+      end
 
     permissive =
-      Enum.flat_map(users, fn user ->
-        paths =
-          [Pesque.Keys.path(user.did)] ++
-            if(plc_user?(user), do: [PlcKeys.rotation_path(user.did)], else: [])
-
-        Enum.flat_map(paths, fn path ->
-          case file_mode(perm_stat, path) do
-            {:ok, mode} when is_integer(mode) ->
-              if permissive_mode?(mode), do: [{path, mode}], else: []
-
-            _other ->
-              []
-          end
-        end)
-      end)
+      for {_user, _kind, path, {:ok, mode}} <- inspected, permissive_mode?(mode), do: {path, mode}
 
     warnings =
       []
@@ -686,6 +697,8 @@ defmodule Pesque.Doctor do
         "#{length(missing_rotation)} did:plc rotation key(s) missing on disk (e.g. " <>
           "#{sample_did(missing_rotation)})"
       )
+
+    warnings = warnings ++ inspection_warnings
 
     warnings =
       if permissive != [] do
@@ -702,12 +715,18 @@ defmodule Pesque.Doctor do
 
     cond do
       missing_signing != [] ->
+        detail =
+          "#{length(missing_signing)} account signing key(s) missing on disk (e.g. " <>
+            "#{sample_did(missing_signing)})"
+
+        detail =
+          if warnings == [], do: detail, else: detail <> "; " <> Enum.join(warnings, "; ")
+
         result(
           :integrity,
           "account keys",
           :fail,
-          "#{length(missing_signing)} account signing key(s) missing on disk (e.g. " <>
-            "#{sample_did(missing_signing)})",
+          detail,
           @missing_signing_hint
         )
 
@@ -947,6 +966,7 @@ defmodule Pesque.Doctor do
 
   defp oauth_authorization_server(http, base) do
     url = base <> "/.well-known/oauth-authorization-server"
+    jwks_uri = base <> "/oauth/jwks.json"
 
     case fetch_json(http, url) do
       {:ok, document} ->
@@ -954,8 +974,11 @@ defmodule Pesque.Doctor do
           document["issuer"] != base ->
             "#{url} issuer is #{inspect(document["issuer"])}, expected #{base}"
 
-          is_binary(document["jwks_uri"]) ->
+          document["jwks_uri"] == jwks_uri ->
             :ok
+
+          is_binary(document["jwks_uri"]) ->
+            "#{url} jwks_uri is #{inspect(document["jwks_uri"])}, expected #{jwks_uri}"
 
           true ->
             "#{url} does not name a jwks_uri"
@@ -1220,7 +1243,7 @@ defmodule Pesque.Doctor do
         )
 
       true ->
-        live_status = context.live_status
+        live_status = refresh_live_status(context)
         Debug.log("doctor relay live seq: #{inspect(live_status)}")
 
         checks =
@@ -1437,12 +1460,7 @@ defmodule Pesque.Doctor do
             "Sec-WebSocket-Version: 13\r\n\r\n"
 
         with :ok <- websocket_send(transport, socket, request),
-             {:ok, response} <- websocket_recv(transport, socket) do
-          status_line =
-            response
-            |> String.split("\r\n", parts: 2)
-            |> hd()
-
+             {:ok, status_line} <- websocket_recv(transport, socket) do
           case Regex.run(~r/^HTTP\/1\.[01] (\d{3})/, status_line) do
             [_, "101"] -> :ok
             [_, status] -> {:error, {:http_status, String.to_integer(status)}}
@@ -1470,35 +1488,85 @@ defmodule Pesque.Doctor do
   end
 
   defp websocket_connect(:gen_tcp, host, port) do
-    :gen_tcp.connect(String.to_charlist(host), port, [:binary, active: false], 5_000)
+    host_charlist = String.to_charlist(host)
+    options = [:binary, active: false]
+
+    case :gen_tcp.connect(host_charlist, port, [:inet | options], @websocket_connect_timeout) do
+      {:ok, socket} ->
+        {:ok, socket}
+
+      {:error, _reason} ->
+        :gen_tcp.connect(host_charlist, port, [:inet6 | options], @websocket_connect_timeout)
+    end
   end
 
   defp websocket_connect(:ssl, host, port) do
     host_charlist = String.to_charlist(host)
 
-    :ssl.connect(
-      host_charlist,
-      port,
-      [
-        :binary,
-        active: false,
-        verify: :verify_peer,
-        cacerts: :public_key.cacerts_get(),
-        depth: 3,
-        server_name_indication: host_charlist,
-        customize_hostname_check: [
-          match_fun: :public_key.pkix_verify_hostname_match_fun(:https)
-        ]
-      ],
-      5_000
-    )
+    options = [
+      :binary,
+      active: false,
+      verify: :verify_peer,
+      cacerts: :public_key.cacerts_get(),
+      depth: 3,
+      server_name_indication: host_charlist,
+      customize_hostname_check: [
+        match_fun: :public_key.pkix_verify_hostname_match_fun(:https)
+      ]
+    ]
+
+    case :ssl.connect(
+           host_charlist,
+           port,
+           [:inet | options],
+           @websocket_connect_timeout
+         ) do
+      {:ok, socket} ->
+        {:ok, socket}
+
+      {:error, _reason} ->
+        :ssl.connect(host_charlist, port, [:inet6 | options], @websocket_connect_timeout)
+    end
   end
 
   defp websocket_send(:gen_tcp, socket, request), do: :gen_tcp.send(socket, request)
   defp websocket_send(:ssl, socket, request), do: :ssl.send(socket, request)
 
-  defp websocket_recv(:gen_tcp, socket), do: :gen_tcp.recv(socket, 0, 5_000)
-  defp websocket_recv(:ssl, socket), do: :ssl.recv(socket, 0, 5_000)
+  defp websocket_recv(transport, socket) do
+    deadline = System.monotonic_time(:millisecond) + @websocket_connect_timeout
+    websocket_recv(transport, socket, "", deadline)
+  end
+
+  defp websocket_recv(transport, socket, buffer, deadline) do
+    case :binary.match(buffer, "\r\n") do
+      {position, 2} when position <= @websocket_status_line_limit ->
+        {:ok, binary_part(buffer, 0, position)}
+
+      {position, 2} ->
+        {:error, {:response_line_too_large, position}}
+
+      :nomatch when byte_size(buffer) >= @websocket_status_line_limit ->
+        {:error, {:response_line_too_large, @websocket_status_line_limit}}
+
+      :nomatch ->
+        remaining = deadline - System.monotonic_time(:millisecond)
+
+        if remaining <= 0 do
+          {:error, :timeout}
+        else
+          case websocket_recv_chunk(transport, socket, remaining) do
+            {:ok, chunk} when is_binary(chunk) ->
+              websocket_recv(transport, socket, buffer <> chunk, deadline)
+
+            other ->
+              other
+          end
+        end
+    end
+  end
+
+  defp websocket_recv_chunk(:gen_tcp, socket, timeout), do: :gen_tcp.recv(socket, 0, timeout)
+  defp websocket_recv_chunk(:ssl, socket, timeout), do: :ssl.recv(socket, 0, timeout)
 
   defp websocket_close(:gen_tcp, socket), do: :gen_tcp.close(socket)
   defp websocket_close(:ssl, socket), do: :ssl.close(socket)

@@ -64,6 +64,15 @@ defmodule Pesque.Cli.InviteTest do
       assert capture_invite(["list", "--include-used"]) =~ used
     end
 
+    test "a long --for restriction keeps a separator before the timestamp" do
+      for_did = "did:web:" <> String.duplicate("long-account", 6)
+      {:ok, _groups} = Accounts.create_invite_codes(1, 1, [for_did])
+
+      output = capture_invite(["list"])
+
+      assert output =~ ~r/#{Regex.escape(for_did)} \d{4}-\d{2}-\d{2}T/
+    end
+
     test "prints the storage fields as JSON" do
       {active, used} = mint_active_and_used()
 
