@@ -243,6 +243,103 @@ defmodule Pesque.Cli.Explain do
     }
   end
 
+  def for_reason(:invalid_code_count) do
+    %{
+      problem: gettext("invite code count must be between 1 and 1000"),
+      next: nil,
+      detail: nil
+    }
+  end
+
+  def for_reason(:invalid_use_count) do
+    %{
+      problem: gettext("invite use count must be between 1 and 1000"),
+      next: nil,
+      detail: nil
+    }
+  end
+
+  def for_reason(:invalid_arguments) do
+    %{
+      problem: gettext("invalid arguments were sent to the server"),
+      next: nil,
+      detail: nil
+    }
+  end
+
+  def for_reason(:wrong_account_did) do
+    %{
+      problem: gettext("the target account does not match the deletion request"),
+      next: nil,
+      detail: nil
+    }
+  end
+
+  def for_reason(:app_password_name_required) do
+    %{
+      problem: gettext("an app password name is required"),
+      next: gettext("pass --name NAME or set APP_PASSWORD_NAME"),
+      detail: nil
+    }
+  end
+
+  def for_reason(:invalid_token) do
+    %{
+      problem: gettext("the confirmation token is invalid or expired"),
+      next: nil,
+      detail: nil
+    }
+  end
+
+  def for_reason(:delete_failed) do
+    %{
+      problem: gettext("could not delete the account"),
+      next: nil,
+      detail: nil
+    }
+  end
+
+  def for_reason(:live_server_running) do
+    %{
+      problem: gettext("the live server is currently running"),
+      next: gettext("stop the server before restoring, then run restore again"),
+      detail: nil
+    }
+  end
+
+  def for_reason(:aborted) do
+    %{
+      problem: gettext("operation cancelled"),
+      next: nil,
+      detail: nil
+    }
+  end
+
+  def for_reason(:crawl_failed) do
+    %{
+      problem: gettext("none of the configured relays accepted the crawl request"),
+      next: gettext("check the relay URLs, proxy, and network connectivity, then try again"),
+      detail: nil
+    }
+  end
+
+  def for_reason({:socket, reason}) do
+    %{
+      problem: gettext("could not communicate with the live server control socket"),
+      next:
+        gettext("check that the server is healthy and the control socket permissions are valid"),
+      detail: inspect(reason)
+    }
+  end
+
+  def for_reason({:remote_error, message}) do
+    %{
+      problem: gettext("the live server returned an error: %{message}", message: message),
+      next: gettext("check the server logs for details"),
+      detail: nil
+    }
+  end
+
   def for_reason({:missing_option, key}) do
     %{
       problem: gettext("the migration is missing %{key}", key: key),
@@ -490,7 +587,12 @@ defmodule Pesque.Cli.Explain do
   def render(reason) do
     explanation = for_reason(reason)
 
-    [explanation.problem, explanation.next, explanation.detail]
+    detail =
+      if Pesque.Cli.Debug.enabled?(),
+        do: explanation.detail || inspect(reason),
+        else: explanation.detail
+
+    [explanation.problem, explanation.next, detail]
     |> Enum.reject(&is_nil/1)
     |> Enum.join("\n  ")
   end

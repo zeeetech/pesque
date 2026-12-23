@@ -12,18 +12,26 @@ defmodule Pesque.Cli.Restore do
 
   alias Pesque.Backup
   alias Pesque.Cli.Input
+  alias Pesque.Control.Client
 
   @usage """
-  usage: pesque restore (--archive PATH | PATH) [--dry-run]
+  usage: pesque restore (--archive PATH | PATH) [--dry-run] [--yes]
 
   Restores over the data directory this one-off opened. The service must be
   stopped. --dry-run reads the archive and prints what would move, touching
-  nothing.
+  nothing. --yes confirms the restore without a prompt.
   """
 
-  def run(argv) do
+  def run(argv), do: run(argv, [])
+
+  def run(argv, deps) do
     with {:ok, opts, args} <-
-           Input.options(argv, [archive: :string, dry_run: :boolean], @usage, true),
+           Input.options(
+             argv,
+             [archive: :string, dry_run: :boolean, yes: :boolean],
+             @usage,
+             true
+           ),
          {:ok, archive} <- archive(opts[:archive], args),
          {:ok, inspection} <- Backup.inspect_archive(archive) do
       print_inspection(Pesque.data_dir(), inspection, opts[:dry_run])
@@ -31,9 +39,31 @@ defmodule Pesque.Cli.Restore do
       if opts[:dry_run] do
         :ok
       else
-        restore(archive)
+        restore_after_checks(archive, opts, deps)
       end
     end
+  end
+
+  defp restore_after_checks(archive, opts, deps) do
+    with :ok <- ensure_stopped(deps),
+         :ok <- confirm_restore(archive, opts[:yes], deps) do
+      restore_fun(deps).(archive)
+    end
+  end
+
+  defp ensure_stopped(deps) do
+    if live?(deps).() do
+      {:error, :live_server_running}
+    else
+      :ok
+    end
+  end
+
+  defp confirm_restore(archive, yes, deps) do
+    confirm(deps).(
+      "Restore #{archive} into #{Pesque.data_dir()}? This overwrites existing data. [y/N] ",
+      yes: yes
+    )
   end
 
   defp restore(archive) do
@@ -66,7 +96,11 @@ defmodule Pesque.Cli.Restore do
       IO.puts("    #{name} -> #{Path.join(data_dir, name)}")
     end)
 
-    IO.puts(gettext("if anything stops the swap, the previous state is left in the .old files"))
+    if dry_run do
+      IO.puts(gettext("dry run complete; no files were modified"))
+    else
+      IO.puts(gettext("if anything stops the swap, the previous state is left in the .old files"))
+    end
   end
 
   # The label column, as account show prints it.
@@ -93,4 +127,8 @@ defmodule Pesque.Cli.Restore do
   # is not a silent preference but an ambiguity, and so is more than one
   # positional: both are usage.
   defp archive(_archive, _args), do: {:usage, @usage}
+
+  defp live?(deps), do: Keyword.get(deps, :live?, &Client.live?/0)
+  defp confirm(deps), do: Keyword.get(deps, :confirm, &Input.confirm/2)
+  defp restore_fun(deps), do: Keyword.get(deps, :restore_fun, &restore/1)
 end

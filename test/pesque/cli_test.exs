@@ -9,6 +9,7 @@ defmodule Pesque.CliTest do
 
   alias Pesque.Accounts
   alias Pesque.Cli
+  alias Pesque.Cli.Debug
 
   describe "dispatch totality" do
     test "every verb answers usage for arguments nothing can parse" do
@@ -33,6 +34,26 @@ defmodule Pesque.CliTest do
 
       assert {:usage, text} = Cli.run(["bogus"])
       assert text =~ "unknown command: bogus"
+    end
+
+    test "a typo suggests the closest known verb" do
+      assert {:usage, text} = Cli.run(["statuss"])
+      assert text =~ "unknown command: statuss"
+      assert text =~ "did you mean: status?"
+    end
+
+    test "--debug is stripped and enables debug for that run" do
+      previous = System.get_env("PESQUE_DEBUG")
+      System.delete_env("PESQUE_DEBUG")
+      on_exit(fn -> restore_env("PESQUE_DEBUG", previous) end)
+
+      assert {:usage, _text} = Cli.run(["--debug", "bogus"])
+      assert Debug.enabled?()
+      assert Process.get(:pesque_cli_debug) == true
+
+      assert {:usage, _text} = Cli.run(["bogus"])
+      refute Debug.enabled?()
+      assert Process.get(:pesque_cli_debug) == false
     end
   end
 
@@ -141,7 +162,7 @@ defmodule Pesque.CliTest do
       # so the test must not depend on stdin being closed.
       previous = System.get_env("APP_PASSWORD_NAME")
       System.delete_env("APP_PASSWORD_NAME")
-      on_exit(fn -> if previous, do: System.put_env("APP_PASSWORD_NAME", previous) end)
+      on_exit(fn -> restore_env("APP_PASSWORD_NAME", previous) end)
 
       {:ok, _} = Accounts.create_app_password(user, "typed", false)
 
@@ -265,5 +286,9 @@ defmodule Pesque.CliTest do
 
   defp restore_config(previous) do
     if previous, do: System.put_env("PDS_CONFIG", previous), else: System.delete_env("PDS_CONFIG")
+  end
+
+  defp restore_env(name, previous) do
+    if previous, do: System.put_env(name, previous), else: System.delete_env(name)
   end
 end

@@ -77,6 +77,48 @@ defmodule Pesque.ControlTest do
     assert {:ok, %{"status" => "ok"}} = Client.call("ping", %{}, socket_path: path)
   end
 
+  test "decodes known remote domain errors back to atoms" do
+    for error <- ~w(invalid_arguments invalid_code_count crawl_failed) do
+      {path, _fake} = fake_server(%{"ok" => false, "error" => error})
+
+      assert {:error, {:remote, reason}} = Client.call("ping", %{}, socket_path: path)
+      assert Atom.to_string(reason) == error
+    end
+  end
+
+  test "wraps an unknown remote error string instead of creating an atom" do
+    {path, _fake} = fake_server(%{"ok" => false, "error" => "not_a_known_domain_error"})
+
+    assert {:error, {:remote, {:remote_error, "not_a_known_domain_error"}}} =
+             Client.call("ping", %{}, socket_path: path)
+  end
+
+  test "crawl reports no crawler configured without asking anyone" do
+    previous = Application.get_env(:pesque, :crawlers)
+    Application.put_env(:pesque, :crawlers, [])
+    on_exit(fn -> Application.put_env(:pesque, :crawlers, previous) end)
+
+    {path, _server} = start_server()
+
+    assert {:error, {:remote, :no_crawler_configured}} =
+             Client.call("crawl", %{}, socket_path: path)
+  end
+
+  test "crawl answers the per-crawler results map" do
+    previous = Application.get_env(:pesque, :crawlers)
+    Application.put_env(:pesque, :crawlers, ["https://127.0.0.1:9"])
+    on_exit(fn -> Application.put_env(:pesque, :crawlers, previous) end)
+
+    {path, _server} = start_server()
+
+    assert {:ok, %{"results" => [result]}} =
+             Client.call("crawl", %{}, socket_path: path)
+
+    assert result["crawler"] == "https://127.0.0.1:9"
+    assert result["ok"] == false
+    assert is_binary(result["error"])
+  end
+
   test "events.sync_seq with empty args drains persisted events to live subscribers" do
     {path, _server} = start_server()
     Registry.register(Pesque.EventRegistry, :firehose, [])
@@ -95,7 +137,7 @@ defmodule Pesque.ControlTest do
   test "events.sync_seq rejects a non-binary did" do
     {path, _server} = start_server()
 
-    assert {:error, {:remote, "invalid_arguments"}} =
+    assert {:error, {:remote, :invalid_arguments}} =
              Client.call("events.sync_seq", %{"did" => 123}, socket_path: path)
   end
 
@@ -168,6 +210,36 @@ defmodule Pesque.ControlTest do
       System.tmp_dir!(),
       "pesque-control-#{System.unique_integer([:positive])}.sock"
     )
+  end
+
+  defp fake_server(response) do
+    path = socket_path()
+
+    {:ok, listener} =
+      :gen_tcp.listen(0, [
+        :binary,
+        {:ifaddr, {:local, path}},
+        {:packet, 4},
+        {:active, false},
+        {:reuseaddr, true}
+      ])
+
+    on_exit(fn -> :gen_tcp.close(listener) end)
+
+    pid =
+      spawn(fn ->
+        case :gen_tcp.accept(listener) do
+          {:ok, socket} ->
+            _ = :gen_tcp.recv(socket, 0, 1_000)
+            _ = :gen_tcp.send(socket, JSON.encode!(response))
+            :gen_tcp.close(socket)
+
+          {:error, _reason} ->
+            :ok
+        end
+      end)
+
+    {path, pid}
   end
 
   defp unique_handle do

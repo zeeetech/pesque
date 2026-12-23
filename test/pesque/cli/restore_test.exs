@@ -1,10 +1,10 @@
 defmodule Pesque.Cli.RestoreTest do
   @moduledoc """
-  The restore verb's dry run: it reads the archive's manifest and prints what
-  the swap would move, and the data directory it points at comes back exactly
-  as it went in. The locale is pinned and the assertions read the English
-  msgids, as in the other CLI tests; the verb is called as `Restore.run/1`
-  so the entry locale resolution cannot override the pin.
+  The restore verb's dry run, and the guards before a real one: a live server
+  refuses it before any prompt, a declined confirmation aborts it, and a
+  confirmed or `--yes` run proceeds to the restore. The archive and directory
+  seams keep every test away from the data directory. The locale is pinned
+  and the assertions read the English msgids, as in the other CLI tests.
   """
 
   use ExUnit.Case, async: false
@@ -24,7 +24,13 @@ defmodule Pesque.Cli.RestoreTest do
 
     output =
       ExUnit.CaptureIO.capture_io(fn ->
-        assert :ok = Restore.run(["--dry-run", "--archive", archive])
+        assert :ok =
+                 Restore.run(
+                   ["--dry-run", "--archive", archive],
+                   live?: fn -> flunk("the dry run checked the live server") end,
+                   confirm: fn _, _ -> flunk("the dry run asked for confirmation") end,
+                   restore_fun: fn _ -> flunk("the dry run restored the archive") end
+                 )
       end)
 
     assert output =~ "dry run: nothing has been restored"
@@ -36,7 +42,8 @@ defmodule Pesque.Cli.RestoreTest do
     assert output =~ "server.secret -> #{Path.join(data_dir, "server.secret")}"
     assert output =~ "keys/signing.key -> #{Path.join(data_dir, "keys/signing.key")}"
 
-    assert output =~ "if anything stops the swap, the previous state is left in the .old files"
+    assert output =~ "dry run complete; no files were modified"
+    refute output =~ "if anything stops the swap, the previous state is left in the .old files"
 
     # Read-only: the data directory this verb points at came back as it went
     # in, and no staging directory was left behind.
@@ -96,6 +103,95 @@ defmodule Pesque.Cli.RestoreTest do
     end)
 
     assert Application.get_env(:pesque, :operator_boot) == nil
+  end
+
+  test "a running live server refuses before prompting or restoring" do
+    archive = valid_archive()
+
+    ExUnit.CaptureIO.capture_io(fn ->
+      assert {:error, :live_server_running} =
+               Restore.run(
+                 ["--archive", archive],
+                 live?: fn -> true end,
+                 confirm: fn _, _ ->
+                   flunk("confirmation was asked while the server is running")
+                 end,
+                 restore_fun: fn _ ->
+                   flunk("the archive was restored while the server is running")
+                 end
+               )
+    end)
+  end
+
+  test "a declined confirmation aborts without restoring" do
+    archive = valid_archive()
+    parent = self()
+
+    ExUnit.CaptureIO.capture_io(fn ->
+      assert {:error, :aborted} =
+               Restore.run(
+                 ["--archive", archive],
+                 live?: fn -> false end,
+                 confirm: fn prompt, opts ->
+                   send(parent, {:prompt, prompt, opts})
+                   {:error, :aborted}
+                 end,
+                 restore_fun: fn _ -> flunk("the archive was restored after the abort") end
+               )
+    end)
+
+    assert_receive {:prompt, prompt, [yes: nil]}
+
+    assert prompt ==
+             "Restore #{archive} into #{Pesque.data_dir()}? This overwrites existing data. [y/N] "
+  end
+
+  test "a confirmed restore proceeds" do
+    archive = valid_archive()
+    parent = self()
+
+    ExUnit.CaptureIO.capture_io(fn ->
+      assert :ok =
+               Restore.run(
+                 ["--archive", archive],
+                 live?: fn -> false end,
+                 confirm: fn _prompt, opts ->
+                   send(parent, {:confirmed, opts[:yes]})
+                   :ok
+                 end,
+                 restore_fun: fn path ->
+                   send(parent, {:restored, path})
+                   :ok
+                 end
+               )
+    end)
+
+    assert_receive {:confirmed, nil}
+    assert_receive {:restored, ^archive}
+  end
+
+  test "--yes confirms the restore without a prompt" do
+    archive = valid_archive()
+    parent = self()
+
+    ExUnit.CaptureIO.capture_io(fn ->
+      assert :ok =
+               Restore.run(
+                 ["--yes", "--archive", archive],
+                 live?: fn -> false end,
+                 confirm: fn _prompt, opts ->
+                   send(parent, {:confirmation, opts})
+                   :ok
+                 end,
+                 restore_fun: fn path ->
+                   send(parent, {:restored, path})
+                   :ok
+                 end
+               )
+    end)
+
+    assert_receive {:confirmation, [yes: true]}
+    assert_receive {:restored, ^archive}
   end
 
   # An archive the real writer made, so the entries the dry run lists are the

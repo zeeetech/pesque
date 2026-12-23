@@ -97,6 +97,16 @@ defmodule Pesque.Cli.Account do
   @json [json: :boolean]
 
   def run(["--help"]), do: {:help, @usage}
+  def run(["-h"]), do: {:help, @usage}
+
+  def run(["help", sub]) do
+    case @sub_usage do
+      %{^sub => usage} -> {:help, usage}
+      _ -> {:usage, @usage}
+    end
+  end
+
+  def run(["help"]), do: {:help, @usage}
 
   def run(["create" | argv]) do
     with {:ok, opts, []} <-
@@ -127,6 +137,8 @@ defmodule Pesque.Cli.Account do
           :ok
 
         {:error, :unavailable} ->
+          Pesque.Cli.Debug.note("live server is not running; applying directly to database")
+
           case Accounts.create_account(handle, email, password, identity: method) do
             {:ok, account} ->
               Report.print_account(account, public_ip: opts[:public_ip])
@@ -158,8 +170,12 @@ defmodule Pesque.Cli.Account do
       if opts[:json] do
         Output.json(%{"accounts" => Enum.map(users, &user_json/1)})
       else
-        IO.puts(header())
-        Enum.each(users, &print_row/1)
+        if users == [] do
+          IO.puts(gettext("no accounts found"))
+        else
+          IO.puts(header())
+          Enum.each(users, &print_row/1)
+        end
       end
 
       :ok
@@ -352,8 +368,15 @@ defmodule Pesque.Cli.Account do
             print_app_password_revocation(user, name)
 
           {:error, :unavailable} ->
-            :ok = Accounts.revoke_app_password(user, name)
-            print_app_password_revocation(user, name)
+            Pesque.Cli.Debug.note("live server is not running; applying directly to database")
+
+            case Accounts.revoke_app_password(user, name) do
+              :ok ->
+                print_app_password_revocation(user, name)
+
+              {:error, reason} ->
+                {:error, reason}
+            end
 
           {:error, {:remote, reason}} ->
             {:error, reason}
@@ -536,6 +559,7 @@ defmodule Pesque.Cli.Account do
           :ok
 
         {:error, :unavailable} ->
+          Pesque.Cli.Debug.note("live server is not running; applying directly to database")
           delete_locally(user, password)
 
         {:error, {:remote, reason}} ->
@@ -562,19 +586,35 @@ defmodule Pesque.Cli.Account do
 
   defp control_account(op, user, local_action) do
     case Client.call(op, %{"did" => user.did}) do
-      {:ok, did} -> {:ok, did}
-      {:error, :unavailable} -> local_action.()
-      {:error, {:remote, reason}} -> {:error, reason}
-      {:error, reason} -> {:error, reason}
+      {:ok, did} ->
+        {:ok, did}
+
+      {:error, :unavailable} ->
+        Pesque.Cli.Debug.note("live server is not running; applying directly to database")
+        local_action.()
+
+      {:error, {:remote, reason}} ->
+        {:error, reason}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
   defp reset_password(user, password) do
     case Client.call("account.reset_password", %{"did" => user.did, "password" => password}) do
-      {:ok, _result} -> :ok
-      {:error, :unavailable} -> Accounts.reset_password(user, password)
-      {:error, {:remote, reason}} -> {:error, reason}
-      {:error, reason} -> {:error, reason}
+      {:ok, _result} ->
+        :ok
+
+      {:error, :unavailable} ->
+        Pesque.Cli.Debug.note("live server is not running; applying directly to database")
+        Accounts.reset_password(user, password)
+
+      {:error, {:remote, reason}} ->
+        {:error, reason}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
