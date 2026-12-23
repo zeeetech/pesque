@@ -17,6 +17,7 @@
 
 * **cli:** address CodeRabbit review findings ([705dc25](https://github.com/zeeetech/pesque/commit/705dc25e96bb48e09ec5c20610c91dfe9310c782))
 * **cli:** repair live-node errors, debug mode, parsing, and safety rails ([391118e](https://github.com/zeeetech/pesque/commit/391118e531332effd91e9f1d7e71bc8653e054dd))
+* pass --yesy flag on docker smoke ([db8132b](https://github.com/zeeetech/pesque/commit/db8132b15e34f83ca680978aff7106b84a2fe276))
 
 ## [1.20.0](https://github.com/zeeetech/pesque/compare/pesque-v1.19.2...pesque-v1.20.0) (2026-12-22)
 
