@@ -125,5 +125,36 @@ defmodule Pesque.Accounts.Invites do
     Repo.all(query)
   end
 
+  def list_invite_codes(opts \\ []) do
+    query =
+      from i in InviteCode,
+        order_by: [asc: i.inserted_at, asc: i.code]
+
+    query =
+      if Keyword.get(opts, :include_used, false),
+        do: query,
+        else: where(query, [i], i.uses < i.use_count)
+
+    Repo.all(query)
+  end
+
+  def revoke_invite_code(code) when is_binary(code) do
+    code = String.trim(code)
+
+    if code == "" do
+      {:error, :invite_code_required}
+    else
+      {count, _} =
+        Repo.delete_all(
+          from i in InviteCode,
+            where: i.code == ^code
+        )
+
+      if count == 1, do: :ok, else: {:error, :not_found}
+    end
+  end
+
+  def revoke_invite_code(_other), do: {:error, :invite_code_required}
+
   defp random_code, do: Base32.encode(:crypto.strong_rand_bytes(5))
 end

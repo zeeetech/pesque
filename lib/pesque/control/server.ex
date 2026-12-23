@@ -205,9 +205,7 @@ defmodule Pesque.Control.Server do
   defp dispatch(op, %{"did" => did})
        when op in [
               "account.activate",
-              "account.deactivate",
-              "account.takedown",
-              "account.untakedown"
+              "account.deactivate"
             ] and is_binary(did) do
     with %User{} = user <- Accounts.get_user(did) do
       update_account(op, user)
@@ -219,9 +217,7 @@ defmodule Pesque.Control.Server do
   defp dispatch(op, _args)
        when op in [
               "account.activate",
-              "account.deactivate",
-              "account.takedown",
-              "account.untakedown"
+              "account.deactivate"
             ],
        do: {:error, :invalid_arguments}
 
@@ -264,6 +260,15 @@ defmodule Pesque.Control.Server do
   end
 
   defp dispatch("invite.create", _args), do: {:error, :invalid_arguments}
+
+  defp dispatch("invite.revoke", %{"code" => code}) when is_binary(code) do
+    case Accounts.revoke_invite_code(code) do
+      :ok -> {:ok, %{"status" => "ok", "code" => code}}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp dispatch("invite.revoke", _args), do: {:error, :invalid_arguments}
 
   defp dispatch("crawl", _args) do
     if Pesque.crawlers() == [] do
@@ -327,9 +332,7 @@ defmodule Pesque.Control.Server do
     result =
       case op do
         "account.activate" -> Accounts.activate_account(user)
-        "account.untakedown" -> Accounts.activate_account(user)
         "account.deactivate" -> Accounts.deactivate_account(user)
-        "account.takedown" -> Accounts.deactivate_account(user)
       end
 
     case result do

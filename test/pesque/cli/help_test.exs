@@ -47,14 +47,15 @@ defmodule Pesque.Cli.HelpTest do
     assert delete =~ "--dry-run"
 
     assert {:help, validate} = Cli.run(["config", "validate", "--help"])
-    assert validate =~ "usage: pesque config validate"
+    assert validate =~ "usage: pesque config validate [--json]"
+    assert validate =~ "--json"
     refute validate =~ "template"
   end
 
   test "help <verb> forwards to the verb's help" do
     assert Cli.run(["help", "account"]) == Cli.run(["account", "--help"])
     assert Cli.run(["help", "account", "create"]) == Cli.run(["account", "create", "--help"])
-    assert Cli.run(["help", "status"]) == {:help, "usage: pesque status"}
+    assert Cli.run(["help", "status"]) == Cli.run(["status", "--help"])
   end
 
   test "help with an unknown verb names the typo" do
@@ -64,13 +65,21 @@ defmodule Pesque.Cli.HelpTest do
   end
 
   test "a flat verb answers --help with its own usage" do
-    assert {:help, "usage: pesque status"} = Cli.run(["status", "--help"])
+    assert {:help, status} = Cli.run(["status", "--help"])
+    assert status =~ "usage: pesque status [--json]"
+    assert status =~ "Examples:"
+    assert status =~ "pesque status --json"
+
+    assert {:help, crawl} = Cli.run(["crawl", "--help"])
+    assert crawl =~ "usage: pesque crawl [--json]"
+    assert crawl =~ "Examples:"
+
     assert {:help, text} = Cli.run(["restore", "--help"])
     assert text =~ "usage: pesque restore"
   end
 
   test "a verb with no subcommand stays usage, not help" do
-    for verb <- ~w(account invite config crawl) do
+    for verb <- ~w(account invite config) do
       assert {:usage, text} = Cli.run([verb])
       assert text =~ "usage"
     end

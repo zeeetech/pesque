@@ -3,6 +3,12 @@
 Commands use Compose spelling (`./pesque`); on NixOS use `sudo pesque` and
 `systemctl`. Source-development commands use `mix run -e 'Pesque.Cli.main()'`.
 
+Both wrappers expose `health`; domain verbs accept `--help`, and reporting
+verbs accept `--json` where noted. Pass `--debug` or set `PESQUE_DEBUG=1` for
+diagnostics on stderr, and set `NO_COLOR=1` to disable TTY colors. Exit codes
+are `0` for success, `1` for a domain error, `2` for usage, and `3` for a host
+or environment error.
+
 ## Backup and restore
 
 The data directory contains the database, keys, blobs and secret. `backup` writes
@@ -18,24 +24,26 @@ sudo systemctl start pesque-backup
 Backups write only to their configured directory (`--out /backups` is accepted
 for scripts; any other directory is refused). The Compose command prepares
 directory ownership so archives remain host-readable. Restore is cold: stop
-Pesque first. Compose refuses while the service runs; NixOS refuses while its
-unit is active or the container still exists.
+Pesque first. Both wrappers refuse while the service is live. After that check,
+restore prompts before overwriting; `--yes` skips the prompt for scripts, but
+never the stopped check.
 
 ```bash
 docker compose stop pesque
-./pesque restore pesque-backup-20261011T123456Z.tar.gz
+./pesque restore pesque-backup-20261011T123456Z.tar.gz --yes
 docker compose up --detach --wait
 
 sudo systemctl stop pesque
-sudo pesque restore pesque-backup-20261011T123456Z.tar.gz
+sudo pesque restore pesque-backup-20261011T123456Z.tar.gz --yes
 sudo systemctl start pesque
 ```
 
-Pass an archive filename, not a path. `restore --dry-run` verifies without
-changing data. Restore stages and checks the manifest before swapping; after a
-crash, the prior state and archive remain. Migrations run at boot, so newer data
-cannot be opened by an older binary. Archives contain `server.secret`; losing it
-invalidates legacy sessions.
+Pass an archive filename, not a path. `restore --dry-run` verifies the archive
+without changing data; `--yes` bypasses only the confirmation. Restore stages
+and checks the manifest before swapping; after a crash, the prior state and
+archive remain. Migrations run at boot, so newer data cannot be opened by an
+older binary. Archives contain `server.secret`; losing it invalidates legacy
+sessions.
 
 ## Data and permissions
 
@@ -69,15 +77,28 @@ Available operator commands:
 
 | Purpose | Command |
 | --- | --- |
-| PLC signature, identity changes or move-out | `account plc-token --did D \| --handle H` |
-| Email confirmation or change | `account email-token --did D \| --handle H` |
-| Password reset | `account reset-token --did D \| --handle H` |
+| PLC signature, identity changes or move-out | `account token --purpose plc --did D \| --handle H` |
+| Email confirmation or change | `account token --purpose email --did D \| --handle H` |
+| Password reset | `account token --purpose password-reset --did D \| --handle H` |
 
 `requestPasswordReset` is anonymous and returns no code; only the log contains
 it. Completing `resetPassword` ends all sessions. `signPlcOperation` returns a
 signed operation for the client to submit to the PLC directory or destination PDS.
 
-Other CLI operations include `account list|show|delete|takedown|activate|reset-password|app-passwords|revoke-app-password`; each accepts `--help`, and read commands accept `--json`. XRPC deletion uses `requestAccountDelete` then `deleteAccount` with the token and password; rows, blocks, blobs and keys are removed, but firehose events remain. Deactivation stops writes without changing the repo. App passwords are independently revocable; resetting the account password does not revoke them. Invite codes come from `invite create` or operator-authorized `createInviteCodes`; `getAccountInviteCodes` lists codes assigned to the calling account.
+Other CLI operations include `account list|show|delete|deactivate|activate|reset-password|token|app-passwords|revoke-app-password`; each accepts `--help`, and read commands accept `--json`. XRPC deletion uses `requestAccountDelete` then `deleteAccount` with the token and password; rows, blocks, blobs and keys are removed, but firehose events remain. Deactivation stops writes without changing the repo. App passwords are independently revocable; resetting the account password does not revoke them.
+
+Invite codes are managed with:
+
+```bash
+pesque invite create [--count N] [--uses N] [--for DID] [--json]
+pesque invite list [--include-used] [--json]
+pesque invite revoke --code CODE
+```
+
+`invite list` hides fully used codes unless `--include-used` is given, and
+`invite revoke` removes a code so it cannot be spent. Invite codes also come
+from operator-authorized `createInviteCodes`; `getAccountInviteCodes` lists
+codes assigned to the calling account.
 
 Browser clients should use OAuth; legacy HS256 sessions have no proof of possession. In `multi`, `/signup` creates an account (invite required when registration is closed), asking for handle, email and a password of at least eight characters. Pesque sends no confirmation email; the address is for operator-assisted recovery. The confirmation page shows the handle and directs the account holder to sign in with the official app.
 
@@ -85,7 +106,7 @@ Browser clients should use OAuth; legacy HS256 sessions have no proof of possess
 
 ## Moving an account in
 
-An account move preserves its DID and handle. This server must run `multi` behind TLS. Configure `crawler` if you want relay discovery and run `pesque doctor` as federation preflight. Before importing, publish `_atproto.<handle>` DNS TXT and the well-known document to match the DID document's `alsoKnownAs`.
+An account move preserves its DID and handle. This server must run `multi` behind TLS. Configure `crawler` if you want relay discovery and run `pesque doctor` as federation preflight. `pesque crawl [--json]` asks every configured relay to crawl this server on demand. Before importing, publish `_atproto.<handle>` DNS TXT and the well-known document to match the DID document's `alsoKnownAs`.
 
 Use the old PDS account password, not an app password. The move requires a full-access session; disable 2FA if the old PDS requires it. The old PDS holds the rotation key and signs the identity change. Once submitted, the old PDS no longer controls the identity; moving off `bsky.social` cannot be undone.
 
@@ -98,7 +119,7 @@ Use the old PDS account password, not an app password. The move requires a full-
 
 The command signs in to the old PDS, creates a deactivated account here, imports the repo and blobs, requests this server's DID credentials, obtains and submits the PLC operation, then activates this account and deactivates the old one. On `bsky.social`, the code arrives by email. A failure before PLC submission can be retried; the account is reused. For non-interactive runs, set `MIGRATE_PLC_TOKEN=XXXXX-XXXXX` to skip the code request step.
 
-`submitPlcOperation` accepts only this server as PDS endpoint, the account's signing key and a matching `alsoKnownAs` handle. The first `getRecommendedDidCredentials` call creates the rotation key in the data directory. Hosted handles need wildcard or per-handle DNS; a proxy with on-demand TLS can issue certificates as names are reached. Moving out reverses the process: the destination runs the move and this server signs the identity step. The operator gets the code from logs or `account plc-token`, not email.
+`submitPlcOperation` accepts only this server as PDS endpoint, the account's signing key and a matching `alsoKnownAs` handle. The first `getRecommendedDidCredentials` call creates the rotation key in the data directory. Hosted handles need wildcard or per-handle DNS; a proxy with on-demand TLS can issue certificates as names are reached. Moving out reverses the process: the destination runs the move and this server signs the identity step. The operator gets the code from logs or `account token --purpose plc`, not email.
 
 ## Sync support
 
@@ -128,6 +149,11 @@ Updates are manual:
    and run `nixos-rebuild switch`.
 3. Run `pesque config validate` and check `/xrpc/_health`.
 
+`pesque config validate [--json]` parses the file the way the server will and
+prints the effective settings; `--json` makes that report machine-readable.
+`pesque config template [--out PATH]` prints the example configuration to
+stdout or writes it to `PATH`.
+
 There is no down migration: an older binary cannot open a database migrated by
 a newer release. To roll back, stop the server, restore the pre-upgrade archive,
 return to the previous release, start it and check `/xrpc/_health`. If boot
@@ -135,12 +161,25 @@ rejects an unknown config key, restore if needed and correct or remove the key.
 
 ## Health, retention and limits
 
-`/xrpc/_health` reads an account row, so it detects an unmigrated database; 200
-is healthy, while 503 means the server cannot read an account. The reason is
-logged, not returned. Compose uses the image health check; use
-`journalctl -u pesque -f` on NixOS. `pesque health` inspects the running
-container without starting it. The boot log includes data directory, hostname,
-mode and registration; logged metadata is allowlisted in `config/config.exs`.
+`/xrpc/_health` reads an account row. A 200 means the service is up and SQLite
+can read an account; it is not a complete migration, writeability, key, OAuth,
+firehose or federation check. A 503 means the account read failed, and the
+reason is logged rather than returned.
+
+`pesque doctor` is that deep preflight. By default it checks local configuration
+and the control socket, SQLite `quick_check` with pending migrations and a write
+lock, storage permissions and free space, account signing and rotation keys,
+blobs, DNS/describe/DID/OAuth metadata, the firehose upgrade, handle
+resolution, PLC and relays. `--local` keeps only local and data-integrity
+checks and makes no external requests; `--json` emits a structured report.
+
+`./pesque health` (Compose) and `sudo pesque health` (NixOS) inspect the running
+container's Docker health check without starting it. They report `healthy`, not
+running, a missing `HEALTHCHECK`, or an unhealthy status with the Docker status.
+Use `journalctl -u pesque -f` on NixOS for service logs. `pesque status [--json]`
+reports identity, account counts, storage and live node state. The boot log
+includes data directory, hostname, mode and registration; logged metadata is
+allowlisted in `config/config.exs`.
 
 | Resource | Limit or retention |
 | --- | --- |

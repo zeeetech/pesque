@@ -36,6 +36,14 @@ defmodule Pesque.Cli.StatusTest do
   end
 
   describe "run/1" do
+    test "help names --json and the examples" do
+      assert {:help, text} = Status.run(["--help"])
+
+      assert text =~ "usage: pesque status [--json]"
+      assert text =~ "Examples:"
+      assert text =~ "pesque status --json"
+    end
+
     test "an unknown option is usage, before any boot" do
       assert {:usage, text} = Status.run(["--wat"])
 
@@ -71,8 +79,8 @@ defmodule Pesque.Cli.StatusTest do
 
              storage
                data dir       /var/pesque/data
-               database       10240 bytes
-               blobs          2048 bytes
+               database       10.0 KiB
+               blobs          2.0 KiB
 
              crawlers
                https://bsky.network
@@ -121,6 +129,7 @@ defmodule Pesque.Cli.StatusTest do
       assert is_integer(storage["database_bytes"])
       assert is_integer(storage["blob_bytes"])
       assert is_list(crawlers)
+      refute output =~ "KiB"
     end
   end
 

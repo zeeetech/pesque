@@ -32,7 +32,7 @@ msgstr ""
 msgid "about this server"
 msgstr ""
 
-#: lib/pesque/cli/status.ex:52
+#: lib/pesque/cli/status.ex:59
 #: lib/pesque_web/page_html.ex:26
 #: lib/pesque_web/page_html.ex:51
 #, elixir-autogen, elixir-format
@@ -623,7 +623,7 @@ msgstr ""
 msgid "a label takes letters, numbers and hyphen"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:188
+#: lib/pesque/cli/explain.ex:196
 #, elixir-autogen, elixir-format
 msgid "a single-use token could not be issued"
 msgstr ""
@@ -638,12 +638,12 @@ msgstr ""
 msgid "another account already uses that email"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:443
+#: lib/pesque/cli/explain.ex:459
 #, elixir-autogen, elixir-format
 msgid "cannot read %{path}: %{reason}"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:451
+#: lib/pesque/cli/explain.ex:467
 #, elixir-autogen, elixir-format
 msgid "cannot write %{path}: %{reason}"
 msgstr ""
@@ -659,27 +659,27 @@ msgstr ""
 msgid "choose another name, or see who has it with pesque account list"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:577
+#: lib/pesque/cli/explain.ex:593
 #, elixir-autogen, elixir-format
 msgid "could not complete the operation"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:471
+#: lib/pesque/cli/explain.ex:487
 #, elixir-autogen, elixir-format
 msgid "could not write the archive: %{reason}"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:213
+#: lib/pesque/cli/explain.ex:221
 #, elixir-autogen, elixir-format
 msgid "doctor found problems"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:214
+#: lib/pesque/cli/explain.ex:222
 #, elixir-autogen, elixir-format
 msgid "fix the failures above and run it again"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:346
+#: lib/pesque/cli/explain.ex:362
 #, elixir-autogen, elixir-format
 msgid "give it by flag or environment"
 msgstr ""
@@ -699,12 +699,12 @@ msgstr ""
 msgid "no account with that DID or handle on this server"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:240
+#: lib/pesque/cli/explain.ex:248
 #, elixir-autogen, elixir-format
 msgid "no relay is configured to ask"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:205
+#: lib/pesque/cli/explain.ex:213
 #, elixir-autogen, elixir-format
 msgid "nothing was read from the prompt"
 msgstr ""
@@ -714,7 +714,7 @@ msgstr ""
 msgid "raise blob_upload_limit"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:206
+#: lib/pesque/cli/explain.ex:214
 #, elixir-autogen, elixir-format
 msgid "run this from a terminal, or pipe the value on stdin"
 msgstr ""
@@ -724,17 +724,17 @@ msgstr ""
 msgid "run this where the prompt can be answered, or set MIGRATE_PLC_TOKEN"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:241
+#: lib/pesque/cli/explain.ex:249
 #, elixir-autogen, elixir-format
 msgid "set crawler = https://bsky.network"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:488
+#: lib/pesque/cli/explain.ex:504
 #, elixir-autogen, elixir-format
 msgid "stop the server (the driver does this) and run restore again"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:197
+#: lib/pesque/cli/explain.ex:205
 #, elixir-autogen, elixir-format
 msgid "that account is not a did:plc identity, and only those move through the PLC"
 msgstr ""
@@ -764,77 +764,77 @@ msgstr ""
 msgid "that is not this account's password"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:180
+#: lib/pesque/cli/explain.ex:188
 #, elixir-autogen, elixir-format
 msgid "the account row could not be updated"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:495
+#: lib/pesque/cli/explain.ex:511
 #, elixir-autogen, elixir-format
 msgid "the archive carries no manifest.json, so it is not a pesque backup"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:521
+#: lib/pesque/cli/explain.ex:537
 #, elixir-autogen, elixir-format
 msgid "the archive could not be read: %{reason}"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:530
+#: lib/pesque/cli/explain.ex:546
 #, elixir-autogen, elixir-format
 msgid "the archive is backup version %{version}; this server writes and restores version 1"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:542
+#: lib/pesque/cli/explain.ex:558
 #, elixir-autogen, elixir-format
 msgid "the archive is missing %{name}, so it is not a complete pesque backup"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:513
+#: lib/pesque/cli/explain.ex:529
 #, elixir-autogen, elixir-format
 msgid "the archive's manifest names another format, so it is not a pesque backup"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:504
+#: lib/pesque/cli/explain.ex:520
 #, elixir-autogen, elixir-format
 msgid "the archive's manifest.json does not decode, so it is not a pesque backup"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:435
+#: lib/pesque/cli/explain.ex:451
 #, elixir-autogen, elixir-format
 msgid "the config file has a key with no value on line %{line}"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:424
+#: lib/pesque/cli/explain.ex:440
 #, elixir-autogen, elixir-format
 msgid "the config file has a line that is not a comment, blank, or key = value on line %{line}"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:400
+#: lib/pesque/cli/explain.ex:416
 #, elixir-autogen, elixir-format
 msgid "the config file names an unknown key %{key} on line %{line}"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:412
+#: lib/pesque/cli/explain.ex:428
 #, elixir-autogen, elixir-format
 msgid "the config file repeats %{key} on line %{line}"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:460
+#: lib/pesque/cli/explain.ex:476
 #, elixir-autogen, elixir-format
 msgid "the data directory is missing %{entries}; a server that has never booted has nothing to back up"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:479
+#: lib/pesque/cli/explain.ex:495
 #, elixir-autogen, elixir-format
 msgid "the database answered: %{reason}"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:487
+#: lib/pesque/cli/explain.ex:503
 #, elixir-autogen, elixir-format
 msgid "the database is locked"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:345
+#: lib/pesque/cli/explain.ex:361
 #, elixir-autogen, elixir-format
 msgid "the migration is missing %{key}"
 msgstr ""
@@ -859,34 +859,29 @@ msgstr ""
 msgid "the password must be at least 8 characters"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:565
+#: lib/pesque/cli/explain.ex:581
 #, elixir-autogen, elixir-format
 msgid "the restore could not move %{name}: %{reason}; the previous state is in the .old files"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:553
+#: lib/pesque/cli/explain.ex:569
 #, elixir-autogen, elixir-format
 msgid "the restore is missing its staged %{name}; the previous state is in the .old files"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:578
+#: lib/pesque/cli/explain.ex:594
 #, elixir-autogen, elixir-format
 msgid "this looks like a defect. run it again with PESQUE_DEBUG=1 and report it"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:354
+#: lib/pesque/cli/explain.ex:370
 #, elixir-autogen, elixir-format
 msgid "unknown PDS_ variables in the environment: %{names}"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:534
+#: lib/pesque/cli/explain.ex:550
 #, elixir-autogen, elixir-format
 msgid "upgrade pesque to restore it"
-msgstr ""
-
-#: lib/pesque/cli/status.ex:100
-#, elixir-autogen, elixir-format
-msgid "%{n} bytes"
 msgstr ""
 
 #: lib/pesque/cli/report.ex:30
@@ -909,8 +904,8 @@ msgstr ""
 msgid "a PLC operation code was emailed to %{handle}"
 msgstr ""
 
-#: lib/pesque/cli/status.ex:93
-#: lib/pesque/cli/status.ex:94
+#: lib/pesque/cli/status.ex:101
+#: lib/pesque/cli/status.ex:104
 #, elixir-autogen, elixir-format
 msgid "crawlers"
 msgstr ""
@@ -920,12 +915,12 @@ msgstr ""
 msgid "dry run: nothing has been restored"
 msgstr ""
 
-#: lib/pesque/cli/account.ex:217
+#: lib/pesque/cli/account.ex:254
 #, elixir-autogen, elixir-format
 msgid "dry run: nothing was deleted"
 msgstr ""
 
-#: lib/pesque/cli/account.ex:516
+#: lib/pesque/cli/account.ex:572
 #, elixir-autogen, elixir-format
 msgid "firehose events already emitted survive this deletion"
 msgstr ""
@@ -935,18 +930,18 @@ msgstr ""
 msgid "if anything stops the swap, the previous state is left in the .old files"
 msgstr ""
 
-#: lib/pesque/cli/account.ex:489
-#: lib/pesque/cli/account.ex:509
+#: lib/pesque/cli/account.ex:545
+#: lib/pesque/cli/account.ex:565
 #, elixir-autogen, elixir-format
 msgid "no"
 msgstr ""
 
-#: lib/pesque/cli/account.ex:494
+#: lib/pesque/cli/account.ex:550
 #, elixir-autogen, elixir-format
 msgid "no app passwords"
 msgstr ""
 
-#: lib/pesque/cli/status.ex:93
+#: lib/pesque/cli/status.ex:101
 #, elixir-autogen, elixir-format
 msgid "none configured"
 msgstr ""
@@ -956,28 +951,28 @@ msgstr ""
 msgid "run pesque migrate --plc-token <code> (or set MIGRATE_PLC_TOKEN) to finish"
 msgstr ""
 
-#: lib/pesque/cli/status.ex:51
+#: lib/pesque/cli/status.ex:58
 #, elixir-autogen, elixir-format
 msgid "server"
 msgstr ""
 
-#: lib/pesque/cli/account.ex:479
+#: lib/pesque/cli/account.ex:535
 #, elixir-autogen, elixir-format
 msgid "status must be active or deactivated"
 msgstr ""
 
-#: lib/pesque/cli/status.ex:53
+#: lib/pesque/cli/status.ex:60
 #, elixir-autogen, elixir-format
 msgid "storage"
 msgstr ""
 
-#: lib/pesque/cli/account.ex:505
+#: lib/pesque/cli/account.ex:561
 #, elixir-autogen, elixir-format
 msgid "this permanently deletes the account and its repo; it cannot be undone"
 msgstr ""
 
-#: lib/pesque/cli/account.ex:489
-#: lib/pesque/cli/account.ex:509
+#: lib/pesque/cli/account.ex:545
+#: lib/pesque/cli/account.ex:565
 #, elixir-autogen, elixir-format
 msgid "yes"
 msgstr ""
@@ -1007,52 +1002,52 @@ msgstr ""
 msgid "this server already has an account; single mode serves exactly one"
 msgstr ""
 
-#: lib/pesque/cli/invite.ex:80
+#: lib/pesque/cli/invite.ex:184
 #, elixir-autogen, elixir-format
 msgid "under single there is no signup page; accounts are made with pesque account create"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:383
+#: lib/pesque/cli/explain.ex:399
 #, elixir-autogen, elixir-format
 msgid " on line %{line}"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:387
+#: lib/pesque/cli/explain.ex:403
 #, elixir-autogen, elixir-format
 msgid "%{key} %{expectation}, got %{value}"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:376
+#: lib/pesque/cli/explain.ex:392
 #, elixir-autogen, elixir-format
 msgid "%{key} is required"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:365
+#: lib/pesque/cli/explain.ex:381
 #, elixir-autogen, elixir-format
 msgid "the config file uses the retired key %{key} on line %{line}"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:233
+#: lib/pesque/cli/explain.ex:241
 #, elixir-autogen, elixir-format
 msgid "fix the config file and run the command again"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:223
+#: lib/pesque/cli/explain.ex:231
 #, elixir-autogen, elixir-format
 msgid "prepare the installation with bin/server once, or check the server log for the failed dependency"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:221
+#: lib/pesque/cli/explain.ex:229
 #, elixir-autogen, elixir-format
 msgid "the application could not start"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:357
+#: lib/pesque/cli/explain.ex:373
 #, elixir-autogen, elixir-format
 msgid "server settings live in pesque.conf; PDS_CONFIG only selects the file"
 msgstr ""
 
-#: lib/pesque/cli/status.ex:132
+#: lib/pesque/cli/status.ex:140
 #, elixir-autogen, elixir-format
 msgid "live node"
 msgstr ""
@@ -1166,32 +1161,32 @@ msgstr ""
 msgid "too many requests"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:280
+#: lib/pesque/cli/explain.ex:296
 #, elixir-autogen, elixir-format
 msgid "an app password name is required"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:330
+#: lib/pesque/cli/explain.ex:346
 #, elixir-autogen, elixir-format
 msgid "check that the server is healthy and the control socket permissions are valid"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:321
+#: lib/pesque/cli/explain.ex:337
 #, elixir-autogen, elixir-format
 msgid "check the relay URLs, proxy, and network connectivity, then try again"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:338
+#: lib/pesque/cli/explain.ex:354
 #, elixir-autogen, elixir-format
 msgid "check the server logs for details"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:328
+#: lib/pesque/cli/explain.ex:344
 #, elixir-autogen, elixir-format
 msgid "could not communicate with the live server control socket"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:296
+#: lib/pesque/cli/explain.ex:312
 #, elixir-autogen, elixir-format
 msgid "could not delete the account"
 msgstr ""
@@ -1201,62 +1196,82 @@ msgstr ""
 msgid "dry run complete; no files were modified"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:264
+#: lib/pesque/cli/explain.ex:280
 #, elixir-autogen, elixir-format
 msgid "invalid arguments were sent to the server"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:248
+#: lib/pesque/cli/explain.ex:256
 #, elixir-autogen, elixir-format
 msgid "invite code count must be between 1 and 1000"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:256
+#: lib/pesque/cli/explain.ex:264
 #, elixir-autogen, elixir-format
 msgid "invite use count must be between 1 and 1000"
 msgstr ""
 
-#: lib/pesque/cli/account.ex:174
+#: lib/pesque/cli/account.ex:211
 #, elixir-autogen, elixir-format
 msgid "no accounts found"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:320
+#: lib/pesque/cli/explain.ex:336
 #, elixir-autogen, elixir-format
 msgid "none of the configured relays accepted the crawl request"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:312
+#: lib/pesque/cli/explain.ex:328
 #, elixir-autogen, elixir-format
 msgid "operation cancelled"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:281
+#: lib/pesque/cli/explain.ex:297
 #, elixir-autogen, elixir-format
 msgid "pass --name NAME or set APP_PASSWORD_NAME"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:305
+#: lib/pesque/cli/explain.ex:321
 #, elixir-autogen, elixir-format
 msgid "stop the server before restoring, then run restore again"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:288
+#: lib/pesque/cli/explain.ex:304
 #, elixir-autogen, elixir-format
 msgid "the confirmation token is invalid or expired"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:304
+#: lib/pesque/cli/explain.ex:320
 #, elixir-autogen, elixir-format
 msgid "the live server is currently running"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:337
+#: lib/pesque/cli/explain.ex:353
 #, elixir-autogen, elixir-format
 msgid "the live server returned an error: %{message}"
 msgstr ""
 
-#: lib/pesque/cli/explain.ex:272
+#: lib/pesque/cli/explain.ex:288
 #, elixir-autogen, elixir-format
 msgid "the target account does not match the deletion request"
+msgstr ""
+
+#: lib/pesque/cli/explain.ex:272
+#, elixir-autogen, elixir-format
+msgid "an invite code is required"
+msgstr ""
+
+#: lib/pesque/cli/invite.ex:205
+#, elixir-autogen, elixir-format
+msgid "no invite codes found"
+msgstr ""
+
+#: lib/pesque/cli/explain.ex:273
+#, elixir-autogen, elixir-format
+msgid "pass --code CODE"
+msgstr ""
+
+#: lib/pesque/cli/explain.ex:180
+#, elixir-autogen, elixir-format
+msgid "the passwords did not match"
 msgstr ""

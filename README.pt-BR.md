@@ -59,12 +59,27 @@ do container em execução via `exec`, caindo para um container avulso quando o
 serviço estiver parado:
 
 ```bash
-./pesque doctor
-./pesque status
+./pesque doctor                 # verificação profunda local + federação
+./pesque status --json
+./pesque health
+./pesque invite list
 ./pesque backup
+./pesque restore ARCHIVE_NAME   # pare o servidor antes; confirma antes de sobrescrever
 ./pesque migrate --old-pds https://bsky.social \
   --handle alice.example.com --email alice@example.com
 ```
+
+`doctor` verifica configuração, integridade do banco e migrações,
+armazenamento e chaves, DNS, OAuth, firehose, handles, PLC e relays. `--local`
+mantém a checagem offline; `--json` gera um relatório legível por máquina.
+`health` consulta o health check do container em execução no Compose e no NixOS.
+`restore` recusa servidor ativo, pede confirmação e aceita `--dry-run` para
+inspecionar um arquivo ou `--yes` para pular a confirmação. Também há
+`config validate`, `config template`, `crawl` e `invite create|list|revoke`;
+comandos de relatório aceitam `--json` onde houver suporte.
+
+Use `--debug` ou `PESQUE_DEBUG=1` para diagnósticos em stderr, e `NO_COLOR=1`
+para desativar cores no TTY.
 
 O comando de migração só vale para instalações em `multi`. Os guias de
 [instalação](docs/installation.md) e [operação](docs/operations.md) cobrem

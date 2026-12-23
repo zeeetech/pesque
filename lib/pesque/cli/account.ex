@@ -1,7 +1,7 @@
 defmodule Pesque.Cli.Account do
   @moduledoc """
   The account verbs, wired straight to the domain: show, create, list, delete,
-  takedown, activate, reset-password, plc-token and the app-password verbs.
+  deactivate, activate, reset-password, token and the app-password verbs.
 
   The delete summary prints from `Accounts.describe_deletion/1` on both the
   dry run and the real run, so the rehearsal reads the same facts the action
@@ -23,23 +23,26 @@ defmodule Pesque.Cli.Account do
   @usage """
   usage: pesque account <subcommand> [flags]
 
-    create --handle H --email E [--identity web|plc] [--public-ip IP]
-    list [--status active|deactivated] [--grep PATTERN]
-    show (--did D | --handle H)
+    create --handle H --email E [--identity web|plc] [--public-ip IP] [--json]
+    list [--status active|deactivated] [--grep PATTERN] [--json]
+    show (--did D | --handle H) [--json]
     delete --did D | --handle H [--dry-run]
-    takedown --did D | --handle H
+    deactivate --did D | --handle H
     activate --did D | --handle H
     reset-password --did D | --handle H
-    plc-token --did D | --handle H
-    email-token --did D | --handle H
-    reset-token --did D | --handle H
-    app-passwords --did D | --handle H
+    token --purpose plc|email|password-reset (--did D | --handle H) [--json]
+    app-passwords --did D | --handle H [--json]
     revoke-app-password --did D | --handle H --name N
 
   Plain inputs come from the flag, then the conventional environment
   (ACCOUNT_HANDLE, ACCOUNT_EMAIL), then a prompt. Passwords come from a
   no-echo prompt or a line on stdin, never a flag or the environment.
   --grep matches a substring, case-insensitively, over did, handle and email.
+
+  Examples:
+    pesque account create --handle alice.example.com --email alice@example.com
+    pesque account token --purpose plc --handle alice.example.com --json
+    pesque account deactivate --handle alice.example.com
   """
 
   # The most specific usage each subcommand answers `--help` with, written
@@ -48,42 +51,79 @@ defmodule Pesque.Cli.Account do
   # catch-all.
   @sub_usage %{
     "create" => """
-    usage: pesque account create --handle H --email E [--identity web|plc] [--public-ip IP]
+    usage: pesque account create --handle H --email E [--identity web|plc] [--public-ip IP] [--json]
 
     The handle and email come from the flag, then the conventional
     environment (ACCOUNT_HANDLE, ACCOUNT_EMAIL), then a prompt. The password
-    comes from a no-echo prompt or a line on stdin, never a flag.
+    comes from a no-echo prompt or a line on stdin, never a flag; a terminal
+    asks for it twice, while a pipe is read once. --json answers the new
+    account as one object.
 
     --identity picks the DID method. Under single it defaults to web (the
     account is the server's own did:web); plc mints a fresh did:plc instead.
     Under multi accounts are always did:plc and web is refused.
 
     --public-ip only changes the A record example printed after creation.
+
+    Examples:
+      pesque account create --handle alice.example.com --email alice@example.com
+      pesque account create --handle alice.example.com --email alice@example.com --json
     """,
     "list" => """
-    usage: pesque account list [--status active|deactivated] [--grep PATTERN]
+    usage: pesque account list [--status active|deactivated] [--grep PATTERN] [--json]
 
     --grep matches a substring, case-insensitively, over did, handle and
     email. Both filters compose with --json.
+
+    Examples:
+      pesque account list --status active
+      pesque account list --grep alice --json
     """,
-    "show" => "usage: pesque account show (--did D | --handle H)\n",
+    "show" => """
+    usage: pesque account show (--did D | --handle H) [--json]
+
+    Examples:
+      pesque account show --handle alice.example.com
+      pesque account show --did did:plc:... --json
+    """,
     "delete" => """
     usage: pesque account delete --did D | --handle H [--dry-run]
 
     --dry-run prints what would go and changes nothing. The real run asks
     for the account password (a no-echo prompt or a line on stdin).
+
+    Examples:
+      pesque account delete --handle alice.example.com --dry-run
+      pesque account delete --did did:plc:...
     """,
-    "takedown" => "usage: pesque account takedown --did D | --handle H\n",
+    "deactivate" => """
+    usage: pesque account deactivate --did D | --handle H
+
+    Deactivation keeps the account's repo, key and rows; it only stops writes.
+
+    Examples:
+      pesque account deactivate --handle alice.example.com
+    """,
     "activate" => "usage: pesque account activate --did D | --handle H\n",
     "reset-password" => """
     usage: pesque account reset-password --did D | --handle H
 
     The new password comes from a no-echo prompt or a line on stdin, never a
-    flag or the environment.
+    flag or the environment. A terminal asks for it twice; a pipe is read once.
+
+    Examples:
+      pesque account reset-password --handle alice.example.com
     """,
-    "plc-token" => "usage: pesque account plc-token --did D | --handle H\n",
-    "email-token" => "usage: pesque account email-token --did D | --handle H\n",
-    "reset-token" => "usage: pesque account reset-token --did D | --handle H\n",
+    "token" => """
+    usage: pesque account token --purpose plc|email|password-reset (--did D | --handle H) [--json]
+
+    Mints a single-use 15-minute confirmation code for the account.
+
+    Examples:
+      pesque account token --purpose plc --handle alice.example.com
+      pesque account token --purpose email --did did:plc:...
+      pesque account token --purpose password-reset --handle alice.example.com --json
+    """,
     "app-passwords" => "usage: pesque account app-passwords --did D | --handle H\n",
     "revoke-app-password" =>
       "usage: pesque account revoke-app-password --did D | --handle H --name N\n"
@@ -112,14 +152,14 @@ defmodule Pesque.Cli.Account do
     with {:ok, opts, []} <-
            Input.options(
              argv,
-             [handle: :string, email: :string, identity: :string, public_ip: :string],
+             [handle: :string, email: :string, identity: :string, public_ip: :string] ++ @json,
              @sub_usage["create"]
            ),
          {:ok, handle} <- Input.text(opts, :handle, "ACCOUNT_HANDLE", "handle: "),
          {:ok, email} <- Input.text(opts, :email, "ACCOUNT_EMAIL", "email: "),
          {:ok, method} <- identity_method(opts[:identity]),
          {:ok, password} <-
-           Input.password("Password for the new account (at least 8 characters): "),
+           Input.password_confirm("Password for the new account (at least 8 characters): "),
          :ok <- Runtime.start() do
       identity = if method, do: Atom.to_string(method), else: nil
 
@@ -130,10 +170,7 @@ defmodule Pesque.Cli.Account do
              "identity" => identity
            }) do
         {:ok, account} ->
-          Report.print_account(%{did: account["did"], handle: account["handle"]},
-            public_ip: opts[:public_ip]
-          )
-
+          print_created(account, handle, email, opts)
           :ok
 
         {:error, :unavailable} ->
@@ -141,7 +178,7 @@ defmodule Pesque.Cli.Account do
 
           case Accounts.create_account(handle, email, password, identity: method) do
             {:ok, account} ->
-              Report.print_account(account, public_ip: opts[:public_ip])
+              print_created(account, handle, email, opts)
               :ok
 
             {:error, reason} ->
@@ -222,13 +259,13 @@ defmodule Pesque.Cli.Account do
     end
   end
 
-  def run(["takedown" | argv]) do
+  def run(["deactivate" | argv]) do
     with {:ok, opts, []} <-
-           Input.options(argv, @identifier_switches, @sub_usage["takedown"]),
+           Input.options(argv, @identifier_switches, @sub_usage["deactivate"]),
          {:ok, identifier} <- identifier(opts),
          :ok <- Runtime.start(),
          {:ok, user} <- resolve(identifier) do
-      case control_account("account.takedown", user, fn ->
+      case control_account("account.deactivate", user, fn ->
              Accounts.deactivate_account(user)
            end) do
         {:ok, did} ->
@@ -264,7 +301,7 @@ defmodule Pesque.Cli.Account do
     with {:ok, opts, []} <-
            Input.options(argv, @identifier_switches, @sub_usage["reset-password"]),
          {:ok, identifier} <- identifier(opts),
-         {:ok, password} <- Input.password("new password: "),
+         {:ok, password} <- Input.password_confirm("new password: "),
          :ok <- Runtime.start(),
          {:ok, user} <- resolve(identifier),
          :ok <- reset_password(user, password) do
@@ -273,56 +310,37 @@ defmodule Pesque.Cli.Account do
     end
   end
 
-  # The code the spec emails the account holder. On a server with no mail it
-  # reaches the operator through the log or here, and it is what
-  # signPlcOperation spends.
-  def run(["plc-token" | argv]) do
+  # These are the codes the spec emails the account holder. On a server with no
+  # mail they reach the operator through the log or here, and they are what the
+  # corresponding confirmation flow spends.
+  def run(["token" | argv]) do
     with {:ok, opts, []} <-
-           Input.options(argv, @identifier_switches, @sub_usage["plc-token"]),
+           Input.options(
+             argv,
+             [purpose: :string] ++ @identifier_switches ++ @json,
+             @sub_usage["token"]
+           ),
+         {:ok, purpose} <- token_purpose(opts[:purpose]),
          {:ok, identifier} <- identifier(opts),
          :ok <- Runtime.start(),
          {:ok, user} <- resolve(identifier),
-         {:ok, %{token: token, expires_at: expires_at}} <- Plc.request_operation_signature(user) do
-      IO.puts("plc operation token for #{user.did}: #{token}")
-      IO.puts("expires at #{DateTime.to_iso8601(expires_at)}; single use,")
-      IO.puts("then request another. signPlcOperation spends it.")
-      :ok
-    end
-  end
+         {:ok, %{token: token, expires_at: expires_at}} <- token_for(purpose, user) do
+      if opts[:json] do
+        Output.json(%{
+          "token" => %{
+            "purpose" => purpose,
+            "did" => user.did,
+            "token" => token,
+            "expires_at" => DateTime.to_iso8601(expires_at)
+          }
+        })
+      else
+        IO.puts(
+          "#{token_label(purpose)} token for #{user.handle || user.did}: #{token} " <>
+            "(expires #{DateTime.to_iso8601(expires_at)})"
+        )
+      end
 
-  # The email code the spec sends the account holder. Like the plc token it
-  # reaches the operator through the log; this verb mints another on demand.
-  # One code serves both email flows: confirmEmail spends it to confirm the
-  # address, and updateEmail spends it when a confirmed address is being moved.
-  def run(["email-token" | argv]) do
-    with {:ok, opts, []} <-
-           Input.options(argv, @identifier_switches, @sub_usage["email-token"]),
-         {:ok, identifier} <- identifier(opts),
-         :ok <- Runtime.start(),
-         {:ok, user} <- resolve(identifier),
-         {:ok, %{token: token, expires_at: expires_at}} <-
-           Accounts.request_email_confirmation(user) do
-      IO.puts("email token for #{user.did}: #{token}")
-      IO.puts("expires at #{DateTime.to_iso8601(expires_at)}; single use,")
-      IO.puts("then request another. confirmEmail or updateEmail spends it.")
-      :ok
-    end
-  end
-
-  # The reset code the spec emails the account holder. requestPasswordReset is
-  # anonymous and answers nothing, so on a server with no mail this verb is how
-  # the operator mints one; resetPassword spends it.
-  def run(["reset-token" | argv]) do
-    with {:ok, opts, []} <-
-           Input.options(argv, @identifier_switches, @sub_usage["reset-token"]),
-         {:ok, identifier} <- identifier(opts),
-         :ok <- Runtime.start(),
-         {:ok, user} <- resolve(identifier),
-         {:ok, %{token: token, expires_at: expires_at}} <-
-           Accounts.request_password_reset(user) do
-      IO.puts("password reset token for #{user.did}: #{token}")
-      IO.puts("expires at #{DateTime.to_iso8601(expires_at)}; single use,")
-      IO.puts("then request another. resetPassword spends it.")
       :ok
     end
   end
@@ -402,6 +420,44 @@ defmodule Pesque.Cli.Account do
 
   defp identity_method(other),
     do: {:usage, "--identity must be web or plc, got: #{other}\n\n" <> @sub_usage["create"]}
+
+  defp token_purpose(purpose) when purpose in ["plc", "email", "password-reset"],
+    do: {:ok, purpose}
+
+  defp token_purpose(_purpose),
+    do: {:usage, "purpose must be plc, email, or password-reset\n\n" <> @sub_usage["token"]}
+
+  defp token_for("plc", user), do: Plc.request_operation_token(user)
+  defp token_for("email", user), do: Accounts.request_email_confirmation(user)
+  defp token_for("password-reset", user), do: Accounts.request_password_reset(user)
+
+  defp token_label("plc"), do: "plc"
+  defp token_label("email"), do: "email"
+  defp token_label("password-reset"), do: "reset"
+
+  defp print_created(account, handle, email, opts) do
+    did = account_field(account, :did)
+    resolved_handle = account_field(account, :handle) || handle
+    resolved_email = account_field(account, :email) || email
+
+    if opts[:json] do
+      Output.json(%{
+        "account" => %{
+          "did" => did,
+          "handle" => resolved_handle,
+          "email" => resolved_email
+        }
+      })
+    else
+      Report.print_account(%{did: did, handle: resolved_handle},
+        public_ip: opts[:public_ip]
+      )
+    end
+  end
+
+  defp account_field(account, key) do
+    Map.get(account, key) || Map.get(account, Atom.to_string(key))
+  end
 
   # repo_did/1 matches a DID exactly and a handle case-insensitively, so the
   # verbs need no second resolver.

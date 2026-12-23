@@ -20,6 +20,7 @@ defmodule Pesque.Doctor do
   import Ecto.Query, only: [from: 2]
 
   alias Pesque.Cli.Debug
+  alias Pesque.Cli.Style
   alias Pesque.Control.Client
   alias Pesque.HandleResolver
   alias Pesque.HTTP
@@ -121,7 +122,9 @@ defmodule Pesque.Doctor do
     results = detailed_checks(opts)
 
     IO.puts(
-      if(Keyword.get(opts, :local, false), do: "Pesque doctor (local)", else: "Pesque doctor")
+      Style.heading(
+        if(Keyword.get(opts, :local, false), do: "Pesque doctor (local)", else: "Pesque doctor")
+      )
     )
 
     IO.puts("")
@@ -131,13 +134,13 @@ defmodule Pesque.Doctor do
 
       if heading != previous_heading do
         if previous_heading != nil, do: IO.puts("")
-        IO.puts(heading)
+        IO.puts(Style.heading(heading))
       end
 
       IO.puts("#{label(check.status)} #{check.title}: #{check.detail}")
 
       if check.hint != nil do
-        IO.puts("       -> #{check.hint}")
+        IO.puts(Style.dim("       -> " <> check.hint))
       end
 
       heading
@@ -149,10 +152,10 @@ defmodule Pesque.Doctor do
     IO.puts("")
 
     if failed > 0 do
-      IO.puts("#{failed} check(s) failed#{warnings(warned)}.")
+      IO.puts(Style.fail("#{failed} check(s) failed#{warnings(warned)}."))
       :error
     else
-      IO.puts("All checks passed#{warnings(warned)}.")
+      IO.puts(Style.ok("All checks passed#{warnings(warned)}."))
       :ok
     end
   end
@@ -1547,7 +1550,7 @@ defmodule Pesque.Doctor do
   defp warnings(0), do: ""
   defp warnings(count), do: ", #{count} warning(s)"
 
-  defp label(:ok), do: "  ok "
-  defp label(:warn), do: "warn "
-  defp label(:fail), do: "fail "
+  defp label(:ok), do: Style.ok("  ok ")
+  defp label(:warn), do: Style.warn("warn ")
+  defp label(:fail), do: Style.fail("fail ")
 end

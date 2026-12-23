@@ -10,7 +10,15 @@ defmodule Pesque.Cli.CrawlTest do
 
   alias Pesque.Cli.Crawl
 
-  @usage "usage: pesque crawl request"
+  @usage """
+  usage: pesque crawl [--json]
+
+  Asks every configured relay to crawl this server.
+
+  Examples:
+    pesque crawl
+    pesque crawl --json
+  """
 
   test "every help spelling answers the usage" do
     for argv <- [["--help"], ["-h"], ["help"]] do
@@ -20,9 +28,17 @@ defmodule Pesque.Cli.CrawlTest do
 
   test "an unknown flag is usage before the runtime starts" do
     assert {:usage, text} =
-             Crawl.run(["request", "--wat"], deps(runtime: fn -> flunk("runtime started") end))
+             Crawl.run(["--wat"], deps(runtime: fn -> flunk("runtime started") end))
 
     assert text =~ "unknown option: --wat"
+    assert text =~ @usage
+  end
+
+  test "request is an unexpected argument, not a subcommand" do
+    assert {:usage, text} =
+             Crawl.run(["request"], deps(runtime: fn -> flunk("runtime started") end))
+
+    assert text =~ "unexpected argument: request"
     assert text =~ @usage
   end
 
@@ -30,7 +46,7 @@ defmodule Pesque.Cli.CrawlTest do
     {result, stdout, stderr} =
       capture_both(fn ->
         Crawl.run(
-          ["request"],
+          [],
           deps(
             client: fn ->
               {:ok,
@@ -58,7 +74,7 @@ defmodule Pesque.Cli.CrawlTest do
     {result, stdout, stderr} =
       capture_both(fn ->
         Crawl.run(
-          ["request"],
+          [],
           deps(
             client: fn ->
               {:ok,
@@ -87,7 +103,7 @@ defmodule Pesque.Cli.CrawlTest do
     {result, stdout, stderr} =
       capture_both(fn ->
         Crawl.run(
-          ["request"],
+          [],
           deps(
             client: fn ->
               {:ok,
@@ -113,7 +129,7 @@ defmodule Pesque.Cli.CrawlTest do
     {result, stdout, stderr} =
       capture_both(fn ->
         Crawl.run(
-          ["request"],
+          [],
           deps(
             client: fn -> {:error, :unavailable} end,
             crawlers: fn -> [] end,
@@ -131,7 +147,7 @@ defmodule Pesque.Cli.CrawlTest do
     {result, stdout, stderr} =
       capture_both(fn ->
         Crawl.run(
-          ["request"],
+          [],
           deps(
             client: fn -> {:error, :unavailable} end,
             crawlers: fn -> ["https://relay-a.test"] end,
@@ -155,7 +171,7 @@ defmodule Pesque.Cli.CrawlTest do
     {result, stdout, stderr} =
       capture_both(fn ->
         Crawl.run(
-          ["request"],
+          [],
           deps(
             client: fn -> {:error, :unavailable} end,
             direct: fn ->
@@ -177,7 +193,7 @@ defmodule Pesque.Cli.CrawlTest do
     {result, stdout, stderr} =
       capture_both(fn ->
         Crawl.run(
-          ["request"],
+          [],
           deps(
             client: fn -> {:error, :unavailable} end,
             direct: fn ->
@@ -196,6 +212,97 @@ defmodule Pesque.Cli.CrawlTest do
     assert result == {:error, :crawl_failed}
     assert stdout == ""
     assert stderr =~ "failed https://relay-a.test: {:http_status, 502}"
+  end
+
+  test "crawl --json writes one normalized object to stdout" do
+    {result, stdout, stderr} =
+      capture_both(fn ->
+        Crawl.run(
+          ["--json"],
+          deps(
+            client: fn ->
+              {:ok,
+               %{
+                 "results" => [
+                   %{"crawler" => "https://relay-a.test", "ok" => true, "error" => nil},
+                   %{
+                     "crawler" => "https://relay-b.test",
+                     "ok" => false,
+                     "error" => "connection refused"
+                   }
+                 ]
+               }}
+            end
+          )
+        )
+      end)
+
+    assert result == :ok
+    assert stderr == ""
+
+    assert {:ok, %{"crawl" => %{"results" => results}}} = JSON.decode(stdout)
+
+    assert results == [
+             %{"crawler" => "https://relay-a.test", "ok" => true, "error" => nil},
+             %{
+               "crawler" => "https://relay-b.test",
+               "ok" => false,
+               "error" => "connection refused"
+             }
+           ]
+  end
+
+  test "crawl --json still writes the object when every result failed" do
+    {result, stdout, stderr} =
+      capture_both(fn ->
+        Crawl.run(
+          ["--json"],
+          deps(
+            client: fn ->
+              {:ok,
+               %{
+                 "results" => [
+                   %{"crawler" => "https://relay-a.test", "ok" => false, "error" => "timeout"}
+                 ]
+               }}
+            end
+          )
+        )
+      end)
+
+    assert result == {:error, :crawl_failed}
+    assert stderr == ""
+
+    assert {:ok, %{"crawl" => %{"results" => [result]}}} = JSON.decode(stdout)
+    assert result == %{"crawler" => "https://relay-a.test", "ok" => false, "error" => "timeout"}
+  end
+
+  test "crawl --json normalizes a direct atom-shaped result" do
+    {result, stdout, stderr} =
+      capture_both(fn ->
+        Crawl.run(
+          ["--json"],
+          deps(
+            client: fn -> {:error, :unavailable} end,
+            direct: fn ->
+              [
+                %{crawler: "https://relay-a.test", status: :ok},
+                %{crawler: "https://relay-b.test", status: :error, reason: :econnrefused}
+              ]
+            end
+          )
+        )
+      end)
+
+    assert result == :ok
+    assert stderr =~ "note: live server is not running; requesting crawl directly"
+
+    assert {:ok, %{"crawl" => %{"results" => results}}} = JSON.decode(stdout)
+
+    assert results == [
+             %{"crawler" => "https://relay-a.test", "ok" => true, "error" => nil},
+             %{"crawler" => "https://relay-b.test", "ok" => false, "error" => "econnrefused"}
+           ]
   end
 
   defp deps(overrides) do

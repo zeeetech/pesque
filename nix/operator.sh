@@ -32,14 +32,29 @@ usage() {
 usage: pesque <command> [arguments]
 
   backup                            write an archive under the backup directory
-  restore ARCHIVE_NAME [--dry-run]  restore cold from the backup directory
-  health                            check the running container without starting it
+  restore ARCHIVE_NAME [--dry-run] [--yes]
+                                    restore cold from the backup directory
+  health                            inspect the running container's Docker health check
   <domain command>                  run a Pesque CLI command (execs into the running container when up)
+
+Common domain commands:
+  doctor [--local] [--json]         deep local and federation preflight
+  status [--json]                   server, account and storage report
+  account ...                       create, list, show, delete, deactivate, token and app-password commands
+  invite ...                        create, list or revoke invite codes
+  config ...                        validate settings or print the configuration template
+  crawl [--json]                    ask configured relays to crawl this server
+  migrate ...                       import an account from another PDS
+
+Domain commands accept --json where supported and --help for usage.
+Set PESQUE_DEBUG=1 (or pass --debug) for stderr diagnostics; set NO_COLOR=1 to disable TTY colors.
 
 Lifecycle belongs to systemd:
   sudo systemctl stop pesque
   sudo systemctl start pesque
   journalctl -u pesque -f
+
+Exit codes: 0 ok, 1 domain error, 2 usage, 3 host/environment error.
 USAGE
 }
 
@@ -106,6 +121,16 @@ docker_run() {
 }
 
 run_container_direct() {
+  if [ "${PESQUE_DEBUG+x}" = x ]; then
+    set -- --env PESQUE_DEBUG "$@"
+  fi
+  if [ "${NO_COLOR+x}" = x ]; then
+    set -- --env NO_COLOR "$@"
+  fi
+  if [ "${PESQUE_LANG+x}" = x ]; then
+    set -- --env PESQUE_LANG "$@"
+  fi
+
   docker_run \
     --user "$user_spec" \
     --workdir /data \
@@ -128,12 +153,22 @@ run_cli() {
   need_docker
   require_storage
   if container_ready_for_exec; then
+    set -- "$container" /app/bin/cli "$@"
+    if [ "${PESQUE_DEBUG+x}" = x ]; then
+      set -- --env PESQUE_DEBUG "$@"
+    fi
+    if [ "${NO_COLOR+x}" = x ]; then
+      set -- --env NO_COLOR "$@"
+    fi
+    if [ "${PESQUE_LANG+x}" = x ]; then
+      set -- --env PESQUE_LANG "$@"
+    fi
     docker_exec \
       --user "$user_spec" \
       --workdir /data \
       --env PDS_CONFIG=/data/pesque.conf \
       --env HOME=/data \
-      "$container" /app/bin/cli "$@"
+      "$@"
   else
     run_container_direct "$image" "$@"
   fi
@@ -145,13 +180,23 @@ run_cli_with_env() {
   need_docker
   require_storage
   if container_ready_for_exec; then
+    set -- "$container" /app/bin/cli "$@"
+    if [ "${PESQUE_DEBUG+x}" = x ]; then
+      set -- --env PESQUE_DEBUG "$@"
+    fi
+    if [ "${NO_COLOR+x}" = x ]; then
+      set -- --env NO_COLOR "$@"
+    fi
+    if [ "${PESQUE_LANG+x}" = x ]; then
+      set -- --env PESQUE_LANG "$@"
+    fi
+    set -- --env "$env_key" "$@"
     docker_exec \
       --user "$user_spec" \
       --workdir /data \
       --env PDS_CONFIG=/data/pesque.conf \
       --env HOME=/data \
-      --env "$env_key" \
-      "$container" /app/bin/cli "$@"
+      "$@"
   else
     run_container_direct --env "$env_key" "$image" "$@"
   fi
@@ -180,9 +225,20 @@ run_domain() {
 
 check_health() {
   if ! state=$(docker inspect --format '{{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$container" 2>/dev/null); then
-    return 1
+    die 3 "$service is not running"
   fi
-  [ "$state" = "true healthy" ]
+  running=${state%% *}
+  status=${state#* }
+
+  if [ "$running" != true ]; then
+    die 3 "$service is not running"
+  fi
+
+  case "$status" in
+    healthy) printf 'healthy\n' ;;
+    none) die 3 "$service container has no Docker HEALTHCHECK configured" ;;
+    *) die 3 "$service is not healthy (status: $status)" ;;
+  esac
 }
 
 assert_stopped() {
@@ -214,20 +270,28 @@ backup() {
 
 restore() {
   if [ "$#" -eq 1 ] && { [ "$1" = --help ] || [ "$1" = -h ]; }; then
-    printf 'usage: pesque restore ARCHIVE_NAME [--dry-run]\n'
+    printf 'usage: pesque restore ARCHIVE_NAME [--dry-run] [--yes]\n'
     return
   fi
 
   dry_run=0
-  case "$#" in
-    1) archive=$1 ;;
-    2)
-      [ "$2" = --dry-run ] || die 2 "usage: pesque restore ARCHIVE_NAME [--dry-run]"
-      archive=$1
-      dry_run=1
-      ;;
-    *) die 2 "usage: pesque restore ARCHIVE_NAME [--dry-run]" ;;
-  esac
+  yes=0
+  archive=''
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --dry-run) dry_run=1 ;;
+      --yes) yes=1 ;;
+      -*) die 2 "usage: pesque restore ARCHIVE_NAME [--dry-run] [--yes]" ;;
+      *)
+        [ -z "$archive" ] ||
+          die 2 "usage: pesque restore ARCHIVE_NAME [--dry-run] [--yes]"
+        archive=$1
+        ;;
+    esac
+    shift
+  done
+  [ -n "$archive" ] ||
+    die 2 "usage: pesque restore ARCHIVE_NAME [--dry-run] [--yes]"
   case "$archive" in
     '' | . | .. | -* | */* | *"$newline"*)
       die 2 "ARCHIVE_NAME must be a filename directly inside $backup_dir"
@@ -238,11 +302,21 @@ restore() {
 
   if [ "$dry_run" -eq 0 ]; then
     assert_stopped
-    run_container "$image" restore "$container_archive" ||
-      return $?
+    if [ "$yes" -eq 1 ]; then
+      run_container "$image" restore --yes "$container_archive" ||
+        return $?
+    else
+      run_container "$image" restore "$container_archive" ||
+        return $?
+    fi
   else
-    run_cli restore --dry-run "$container_archive" ||
-      return $?
+    if [ "$yes" -eq 1 ]; then
+      run_cli restore --dry-run --yes "$container_archive" ||
+        return $?
+    else
+      run_cli restore --dry-run "$container_archive" ||
+        return $?
+    fi
   fi
 }
 
@@ -258,8 +332,7 @@ main() {
     health)
       [ "$#" -eq 0 ] || die 2 "usage: pesque health"
       need_docker
-      check_health || die 3 "$service is not running and healthy"
-      printf 'healthy\n'
+      check_health
       ;;
     *) run_domain "$command" "$@" ;;
   esac

@@ -463,7 +463,7 @@ defmodule PesqueWeb.Xrpc.SessionController do
   # The confirmation code the spec emails to the account holder. There is no
   # mail here: on a self-hosted PDS the account holder is the operator, so the
   # code is logged (the `token` metadata, info level) and mintable again through
-  # `pesque account email-token`. The lexicon declares no output, so the answer
+  # `pesque account token --purpose email`. The lexicon declares no output, so the answer
   # is the empty object.
   def request_email_confirmation(conn, _params) do
     case Accounts.request_email_confirmation(conn.assigns.current_user) do
@@ -506,7 +506,7 @@ defmodule PesqueWeb.Xrpc.SessionController do
   end
 
   # The requester is anonymous, so the code is never answered in the body: it is
-  # logged and mintable through `pesque account reset-token`, and the answer is
+  # logged and mintable through `pesque account token --purpose password-reset`, and the answer is
   # the empty object whether or not the address has an account here. The lexicon
   # declares no output, and saying "sent" for an address with no account is what
   # keeps the endpoint from being an account oracle.

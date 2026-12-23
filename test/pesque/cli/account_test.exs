@@ -15,6 +15,7 @@ defmodule Pesque.Cli.AccountTest do
   alias Pesque.Accounts
   alias Pesque.Accounts.Token
   alias Pesque.Cli.Account
+  alias Pesque.Cli.Input
   alias Pesque.Keys
   alias Pesque.Repo
   alias Pesque.RepoStore
@@ -47,6 +48,78 @@ defmodule Pesque.Cli.AccountTest do
     test "answers the subcommand usage for help <sub>" do
       assert {:help, text} = Account.run(["help", "create"])
       assert text =~ "usage: pesque account create"
+    end
+  end
+
+  describe "account create --json" do
+    test "answers the new account as one object" do
+      handle = other_handle()
+      email = "json" <> Base.encode16(:crypto.strong_rand_bytes(6), case: :lower) <> "@localhost"
+
+      output =
+        ExUnit.CaptureIO.capture_io(@password <> "\n", fn ->
+          assert :ok =
+                   Account.run([
+                     "create",
+                     "--handle",
+                     handle,
+                     "--email",
+                     email,
+                     "--json"
+                   ])
+        end)
+
+      assert {:ok, %{"account" => account}} = JSON.decode(output)
+      assert account["did"] =~ "did:"
+      assert account["handle"] == handle
+      assert account["email"] == email
+    end
+  end
+
+  describe "Input.password_confirm/3" do
+    test "interactive matching reads the password twice" do
+      prompt_fun = fn prompt ->
+        send(self(), {:prompt, prompt})
+        {:ok, "secret"}
+      end
+
+      assert {:ok, "secret"} =
+               Input.password_confirm("password: ", "confirm: ",
+                 prompt_fun: prompt_fun,
+                 interactive: true
+               )
+
+      assert_received {:prompt, "password: "}
+      assert_received {:prompt, "confirm: "}
+    end
+
+    test "interactive mismatch is password_mismatch" do
+      prompt_fun = fn
+        "password: " -> {:ok, "first"}
+        "confirm: " -> {:ok, "second"}
+      end
+
+      assert {:error, :password_mismatch} =
+               Input.password_confirm("password: ", "confirm: ",
+                 prompt_fun: prompt_fun,
+                 interactive: true
+               )
+    end
+
+    test "non-interactive stdin reads only once" do
+      prompt_fun = fn prompt ->
+        send(self(), {:prompt, prompt})
+        {:ok, "secret"}
+      end
+
+      assert {:ok, "secret"} =
+               Input.password_confirm("password: ", "confirm: ",
+                 prompt_fun: prompt_fun,
+                 interactive: false
+               )
+
+      assert_received {:prompt, "password: "}
+      refute_received {:prompt, "confirm: "}
     end
   end
 
@@ -274,6 +347,58 @@ defmodule Pesque.Cli.AccountTest do
     end
   end
 
+  describe "account token" do
+    test "answers every purpose as prose", %{user: user} do
+      for {purpose, label} <- [
+            {"plc", "plc"},
+            {"email", "email"},
+            {"password-reset", "reset"}
+          ] do
+        output =
+          capture(fn ->
+            assert :ok = Account.run(["token", "--purpose", purpose, "--did", user.did])
+          end)
+
+        assert output =~ "#{label} token for #{user.handle || user.did}: "
+        assert output =~ "(expires "
+        assert output =~ "Z)"
+      end
+    end
+
+    test "answers every purpose as one token object with --json", %{user: user} do
+      for purpose <- ["plc", "email", "password-reset"] do
+        output =
+          capture(fn ->
+            assert :ok = Account.run(["token", "--purpose", purpose, "--did", user.did, "--json"])
+          end)
+
+        assert {:ok, %{"token" => token}} = JSON.decode(output)
+        assert token["purpose"] == purpose
+        assert token["did"] == user.did
+        assert is_binary(token["token"])
+        assert token["expires_at"] =~ "Z"
+      end
+    end
+
+    test "a missing or invalid purpose is usage", %{user: user} do
+      assert {:usage, missing} = Account.run(["token", "--did", user.did])
+      assert missing =~ "purpose must be plc, email, or password-reset"
+      assert missing =~ "usage: pesque account token"
+
+      assert {:usage, invalid} =
+               Account.run(["token", "--purpose", "login", "--did", user.did])
+
+      assert invalid =~ "purpose must be plc, email, or password-reset"
+    end
+
+    test "the old per-purpose spellings are usage", %{user: user} do
+      for verb <- ["plc-token", "email-token", "reset-token"] do
+        assert {:usage, text} = Account.run([verb, "--did", user.did])
+        assert text =~ "usage: pesque account <subcommand>"
+      end
+    end
+  end
+
   describe "account app-passwords --json" do
     test "answers one app_passwords array", %{user: user} do
       {:ok, _} = Accounts.create_app_password(user, "listed", false)
@@ -298,13 +423,15 @@ defmodule Pesque.Cli.AccountTest do
     end
   end
 
-  describe "control-socket fallback" do
-    test "notes on stderr, leaving stdout to the verb", %{user: user} do
+  describe "account deactivate" do
+    test "notes the control-socket fallback on stderr, leaving stdout to the verb", %{
+      user: user
+    } do
       stderr =
         ExUnit.CaptureIO.capture_io(:stderr, fn ->
           stdout =
             capture(fn ->
-              assert :ok = Account.run(["takedown", "--did", user.did])
+              assert :ok = Account.run(["deactivate", "--did", user.did])
             end)
 
           assert stdout =~ "deactivated"
@@ -312,6 +439,13 @@ defmodule Pesque.Cli.AccountTest do
         end)
 
       assert stderr =~ "live server is not running; applying directly to database"
+      refute Accounts.get_user(user.did).active
+    end
+
+    test "the old takedown spelling is usage", %{user: user} do
+      assert {:usage, text} = Account.run(["takedown", "--did", user.did])
+      assert text =~ "usage: pesque account <subcommand>"
+      refute text =~ "takedown --did"
     end
   end
 

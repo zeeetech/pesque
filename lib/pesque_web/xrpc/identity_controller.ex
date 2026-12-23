@@ -122,7 +122,7 @@ defmodule PesqueWeb.Xrpc.IdentityController do
   # The lexicon says the code reaches the account holder by email. There is no
   # mail here and no email dependency: on a self-hosted PDS the account holder
   # is the operator, so the code is logged for them and mintable again through
-  # `pesque account plc-token`. Unlike the deletion token it is not answered in
+  # `pesque account token --purpose plc`. Unlike the deletion token it is not answered in
   # the body, since nothing on the server waits on it and the operator reads it
   # where they already work. The lexicon declares no output, so the answer is
   # the empty object.

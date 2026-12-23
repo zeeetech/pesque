@@ -16,6 +16,7 @@ defmodule Pesque.Control.Client do
     web_not_supported_under_multi
     account_exists
     password_too_short
+    password_mismatch
     email_required
     email_taken
     disallowed_handle
@@ -28,6 +29,7 @@ defmodule Pesque.Control.Client do
     invalid_code_count
     invalid_use_count
     invalid_invite_code
+    invite_code_required
     invalid_token
     wrong_account_did
     app_password_name_required

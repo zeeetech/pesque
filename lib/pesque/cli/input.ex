@@ -82,6 +82,30 @@ defmodule Pesque.Cli.Input do
   end
 
   @doc """
+  Reads a password and, on a terminal, asks again and refuses a mismatch.
+
+  `interactive: false` is the piped-stdin shape: only one line is consumed,
+  so `echo secret | pesque account create ...` keeps working. The prompts are
+  a seam like `password/2`'s, so tests can drive both sides without a terminal.
+  """
+  def password_confirm(prompt, confirm_prompt \\ "Confirm password: ", opts \\ []) do
+    prompt_fun = Keyword.get(opts, :prompt_fun, &no_echo_line/1)
+    interactive = Keyword.get(opts, :interactive, match?({:ok, _}, :io.columns()))
+
+    with {:ok, first} <- password(prompt, prompt_fun) do
+      if interactive do
+        case password(confirm_prompt, prompt_fun) do
+          {:ok, ^first} -> {:ok, first}
+          {:ok, _other} -> {:error, :password_mismatch}
+          {:error, _reason} = error -> error
+        end
+      else
+        {:ok, first}
+      end
+    end
+  end
+
+  @doc """
   Asks a yes/no question, unless `yes: true` already answered it for a
   non-interactive run. Anything other than an explicit yes is `:aborted`.
   """

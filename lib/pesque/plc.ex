@@ -175,7 +175,7 @@ defmodule Pesque.Plc do
   The lexicon emails this code to the account holder. There is no mail here
   and no email dependency, so the code goes to the operator instead: it is
   logged (the `token` metadata, info level) and mintable again through
-  `pesque account plc-token`. A self-hosted PDS's account holder is its
+  `pesque account token --purpose plc`. A self-hosted PDS's account holder is its
   operator, which is the assumption the email flow stood on. Unlike the
   deletion token it is not answered in the response body: the code has to
   reach a human, and a body is read by the client library that asked, which
@@ -207,6 +207,9 @@ defmodule Pesque.Plc do
   end
 
   def request_operation_signature(%User{}), do: {:error, :not_a_plc_account}
+
+  @doc "The account-token spelling used by the consolidated CLI verb."
+  def request_operation_token(user), do: request_operation_signature(user)
 
   @doc """
   Signs a PLC operation over the account's stored one.

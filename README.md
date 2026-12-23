@@ -56,12 +56,27 @@ and `services.pesque`) and installs a configured `pesque` CLI:
 container via `exec` and fall back to a one-off container when stopped:
 
 ```bash
-./pesque doctor
-./pesque status
+./pesque doctor                 # deep local + federation preflight
+./pesque status --json
+./pesque health
+./pesque invite list
 ./pesque backup
+./pesque restore ARCHIVE_NAME   # stop the server first; prompts before overwriting
 ./pesque migrate --old-pds https://bsky.social \
   --handle alice.example.com --email alice@example.com
 ```
+
+`doctor` checks configuration, database integrity and migrations, storage and
+keys, DNS, OAuth, firehose, handles, PLC and relays. `--local` keeps it offline;
+`--json` prints a machine-readable report. `health` inspects the running
+container's Docker health check in both wrappers. Restore refuses a live server,
+asks for confirmation, and accepts `--dry-run` to inspect an archive or `--yes`
+to skip the prompt. `config validate`, `config template`, `crawl`, and
+`invite create|list|revoke` are also available; reporting commands accept
+`--json` where supported.
+
+Use `--debug` or `PESQUE_DEBUG=1` for diagnostics on stderr, and `NO_COLOR=1`
+to disable TTY colors.
 
 Migration requires `multi`. [Operations](docs/operations.md) covers accounts,
 backups, migration, upgrades, and limits; [Installation](docs/installation.md)
