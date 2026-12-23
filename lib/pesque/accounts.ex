@@ -191,8 +191,8 @@ defmodule Pesque.Accounts do
   The lexicon emails this code to the account holder. There is no mail here and
   no email dependency, so the code goes to the operator instead: it is logged
   (the `token` metadata, info level) and mintable again through
-  `pesque account email-token`. A self-hosted PDS's account holder is its
-  operator, which is the assumption the email flow stood on.
+  `pesque account token --purpose email`. A self-hosted PDS's account holder
+  is its operator, which is the assumption the email flow stood on.
 
   The token is stored hashed, expires in 15 minutes, and is single use. Answers
   `{:ok, %{token:, expires_at:}}` or `{:error, reason}`.
@@ -247,8 +247,8 @@ defmodule Pesque.Accounts do
   The requester is anonymous, so a miss is answered with :ok rather than an
   error: telling a stranger whether an address has an account here would be the
   enumeration the silent request exists to avoid. On a hit the code is logged
-  and mintable through `pesque account reset-token`; it is never answered in
-  the body, because that body goes to the requester.
+  and mintable through `pesque account token --purpose password-reset`; it is
+  never answered in the body, because that body goes to the requester.
 
   A `%User{}` issues for that account directly, which is how the CLI verb mints
   one. Answers `:ok`, `{:ok, %{token:, expires_at:}}` or `{:error, reason}`.
@@ -288,6 +288,21 @@ defmodule Pesque.Accounts do
   drops codes with no uses left when false.
   """
   defdelegate invite_codes_for(arg1, arg2 \\ []), to: Invites
+
+  @doc """
+  The invite codes on this server, oldest first.
+
+  `:include_used` (default false) includes codes with no uses left when true.
+  """
+  defdelegate list_invite_codes(opts \\ []), to: Invites
+
+  @doc """
+  Deletes an invite code, so it can no longer be spent.
+
+  Answers :ok or `{:error, :not_found}`; an empty code is
+  `{:error, :invite_code_required}`.
+  """
+  defdelegate revoke_invite_code(code), to: Invites
 
   @doc """
   Moves an account to a new handle and announces it.

@@ -5,7 +5,7 @@ defmodule PesqueWeb.PlcSignatureTest do
   spends it on a signed operation.
 
   There is no mail here, so the code reaches the operator through the log and
-  the CLI (`pesque account plc-token`); the token lifecycle is pinned the way
+  the CLI (`pesque account token --purpose plc`); the token lifecycle is pinned the way
   the deletion token's is, against the rows. The directory is an injected
   fake, though signing never calls it: the signature is the product.
   """
@@ -319,18 +319,24 @@ defmodule PesqueWeb.PlcSignatureTest do
     end
   end
 
-  describe "pesque account plc-token" do
+  describe "pesque account token --purpose plc" do
     test "the verb mints a code signPlcOperation spends" do
       user = create_account("alice")
 
       output =
         capture_io(fn ->
-          assert :ok = Cli.run(["account", "plc-token", "--did", user.did])
+          assert :ok =
+                   Cli.run(["account", "token", "--purpose", "plc", "--did", user.did])
         end)
 
-      assert output =~ "plc operation token for #{user.did}: "
-      assert output =~ "single use"
-      assert [code] = Regex.run(~r/token for #{user.did}: (\S+)/, output, capture: :all_but_first)
+      identifier = user.handle || user.did
+      assert output =~ "plc token for #{identifier}: "
+      assert output =~ "(expires "
+
+      assert [code] =
+               Regex.run(~r/token for #{Regex.escape(identifier)}: (\S+)/, output,
+                 capture: :all_but_first
+               )
 
       assert code =~ ~r/^[A-Z2-7]{5}-[A-Z2-7]{5}$/
 
@@ -343,7 +349,14 @@ defmodule PesqueWeb.PlcSignatureTest do
       user = create_web_account()
 
       assert {:error, :not_a_plc_account} =
-               Cli.run(["account", "plc-token", "--handle", user.handle])
+               Cli.run([
+                 "account",
+                 "token",
+                 "--purpose",
+                 "plc",
+                 "--handle",
+                 user.handle
+               ])
     end
   end
 

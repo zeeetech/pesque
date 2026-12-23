@@ -54,14 +54,34 @@ docker compose logs -f pesque
 Updates are manual: unpack the new bundle over the deployment directory or change the image tag, then run `docker compose up --detach --wait` (add `--profile caddy` if enabled). The data volume and existing config remain. When the service is running, `./pesque` executes operator verbs inside the running container via `docker compose exec` and falls back to a one-off container when stopped (`config` always validates in a fresh container against disk, and `restore` remains cold):
 
 ```bash
-./pesque doctor                 # federation preflight
-./pesque status
+./pesque doctor                 # deep local + federation preflight
+./pesque doctor --local --json
+./pesque status --json
+./pesque health
 ./pesque account list
-./pesque invite create
-./pesque config validate
+./pesque invite create --json
+./pesque invite list
+./pesque invite revoke --code CODE
+./pesque config validate --json
+./pesque crawl --json
 ./pesque backup                 # writes to ./backups
-./pesque restore ARCHIVE_NAME   # server must be stopped
+./pesque restore ARCHIVE_NAME   # server must be stopped; prompts unless --yes
 ```
+
+`doctor` runs local and data-integrity checks plus OAuth metadata, firehose,
+handle, PLC and relay checks. `--local` skips all network checks and `--json`
+prints a structured report. `health` inspects the running container's Docker
+health check. `restore` checks that the server is stopped and asks before
+overwriting; `--yes` skips the prompt and `--dry-run` only inspects the archive.
+`config validate [--json]` prints effective settings, and
+`config template [--out PATH]` prints or writes the example configuration.
+`invite list [--include-used] [--json]` shows unused codes by default;
+`invite revoke --code CODE` removes one. `crawl [--json]` asks the configured
+relays to crawl this server.
+
+Use `--debug` or `PESQUE_DEBUG=1` for diagnostics on stderr, and `NO_COLOR=1`
+to disable TTY colors. Wrapper exit codes are `0` success, `1` domain error,
+`2` usage, and `3` host or environment error.
 
 Every verb accepts `--help`. Account creation and migration prompt for a no-echo password or read it from stdin; they do not accept a password flag or environment variable.
 
@@ -95,6 +115,9 @@ The flake module runs the same pinned image under systemd, generates `pesque.con
 ```
 
 Set an explicit image tag or digest; `latest` is refused. `scheme`, `hostname`, `mode`, `handleDomains`, `registration` and `crawler` become configuration keys; `handleDomain` remains available for one domain. `settings` passes other Pesque settings through, including limits, legal links, `admin_dids` and `trusted_proxies`. Set `crawler` to relay base URLs to announce the server at boot. Run `sudo pesque doctor` as a federation preflight.
+
+`sudo pesque health` checks the Docker health status of the running container.
+`sudo pesque crawl --json` asks every configured relay to crawl the server.
 
 `services.beam.containers` (from `beam-overlay`) owns the image, UID/GID, storage, published port and systemd lifecycle. Docker is enabled by default. `port` is the container and host port, not the public port. With a public hostname, the origin uses the scheme's default port, so a proxy on 443 forwarding to port 4000 advertises `https://pds.example.com`. A loopback or private hostname includes the port.
 
@@ -198,7 +221,7 @@ data_dir = /data
 | `terms_of_service_url` | empty | Terms page advertised by `describeServer`; unset omits it |
 | `trusted_proxies` | `127.0.0.1, ::1` | Comma-separated proxy IPs or CIDRs trusted for `X-Forwarded-For` |
 
-Do not change `hostname` on a server with accounts: `did:web` is bound to it. Changing `handle_domain` or `handle_domains` does not rewrite stored handles. Run `pesque config validate` after config edits or release swaps; it uses the provider's validation and prints effective values.
+Do not change `hostname` on a server with accounts: `did:web` is bound to it. Changing `handle_domain` or `handle_domains` does not rewrite stored handles. Run `pesque config validate [--json]` after config edits or release swaps; it uses the provider's validation and prints effective values. Use `pesque config template [--out PATH]` to print the example configuration or write it to a file.
 
 The release's `rel/vm.args.eex` favors low RAM for personal deployments: one scheduler of each type, aggressive carrier reclamation and full-sweep garbage collection. Production uses two SQLite connections with a 1 MiB page cache each. Raise these limits or relax the VM flags if larger repositories, more firehose consumers or heavier concurrency need more headroom.
 
@@ -210,7 +233,7 @@ The operator can create accounts directly even when registration is closed:
 ./pesque account create --handle alice.example.com --email alice@example.com
 ```
 
-Later browser signups need a one-use invite from `./pesque invite create`, unless `registration = open`. `createInviteCodes` is operator-only in `multi`; add your DID to `admin_dids`. Passwords use a no-echo prompt or stdin.
+Later browser signups need a one-use invite from `./pesque invite create`, unless `registration = open`. `./pesque invite list [--include-used] [--json]` shows unused codes by default, and `./pesque invite revoke --code CODE` removes one. `createInviteCodes` is operator-only in `multi`; add your DID to `admin_dids`. Passwords use a no-echo prompt or stdin.
 
 Check the server and federation in order:
 
@@ -222,7 +245,16 @@ curl -s https://pds.example.com/.well-known/did.json
 curl -s "https://pds.example.com/xrpc/com.atproto.identity.resolveHandle?handle=alice.example.com"
 ```
 
-`doctor` is the federation preflight; configure `crawler` to announce the server to relays. `_health` returns 200 when migrations and account reads work. If `did` is `localhost`, set the public hostname. Set legal URLs before using a real domain ([legal pages](operations.md#legal-pages)).
+`doctor` is the deep preflight: by default it checks local configuration,
+SQLite integrity, pending migrations and writeability, storage and keys, OAuth
+metadata, firehose, handles, PLC and relays. `--local` runs only local and
+data-integrity checks without network access; `--json` prints a structured
+report. Configure `crawler` to announce the server to relays, then run `pesque
+crawl [--json]` when you want to request a crawl. `_health` is a lightweight
+liveness/read check: 200 means the app can read an account, not that migrations
+are current, writes work, keys are intact, OAuth and firehose are reachable, or
+federation resolves. If `did` is `localhost`, set the public hostname. Set legal
+URLs before using a real domain ([legal pages](operations.md#legal-pages)).
 
 For an authenticated write and firehose smoke test, replace the handle and password below. This uses `jq` and `websocat`; the session response supplies both the token and the correct DID for `single` or `multi`:
 

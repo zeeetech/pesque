@@ -28,13 +28,29 @@ usage: ./pesque <command> [arguments]
 
   init                              copy example config files without overwriting existing ones
   backup [--out /backups]           write an archive under ./backups
-  restore ARCHIVE_NAME [--dry-run]  restore a file from ./backups while cold
+  restore ARCHIVE_NAME [--dry-run] [--yes]
+                                    restore a file from ./backups while cold
+  health                            inspect the running container's Docker health check
   <domain command>                  run a Pesque CLI command (execs into the running service when up)
+
+Common domain commands:
+  doctor [--local] [--json]         deep local and federation preflight
+  status [--json]                   server, account and storage report
+  account ...                       create, list, show, delete, deactivate, token and app-password commands
+  invite ...                        create, list or revoke invite codes
+  config ...                        validate settings or print the configuration template
+  crawl [--json]                    ask configured relays to crawl this server
+  migrate ...                       import an account from another PDS
+
+Domain commands accept --json where supported and --help for usage.
+Set PESQUE_DEBUG=1 (or pass --debug) for stderr diagnostics; set NO_COLOR=1 to disable TTY colors.
 
 Lifecycle uses Docker Compose directly:
   docker compose up --detach --wait
   docker compose --profile caddy up --detach --wait
   docker compose stop pesque
+
+Exit codes: 0 ok, 1 domain error, 2 usage, 3 host/environment error.
 USAGE
 }
 
@@ -98,11 +114,33 @@ run_compose() {
   compose run --rm --no-deps "$@"
 }
 
-run_once() { run_compose --entrypoint /app/bin/cli pesque "$@"; }
+run_once() {
+  set -- --entrypoint /app/bin/cli pesque "$@"
+  if [ "${PESQUE_DEBUG+x}" = x ]; then
+    set -- -e PESQUE_DEBUG "$@"
+  fi
+  if [ "${NO_COLOR+x}" = x ]; then
+    set -- -e NO_COLOR "$@"
+  fi
+  if [ "${PESQUE_LANG+x}" = x ]; then
+    set -- -e PESQUE_LANG "$@"
+  fi
+  run_compose "$@"
+}
 
 run_cli() {
   if service_running; then
-    exec_compose pesque /app/bin/cli "$@"
+    set -- pesque /app/bin/cli "$@"
+    if [ "${PESQUE_DEBUG+x}" = x ]; then
+      set -- -e PESQUE_DEBUG "$@"
+    fi
+    if [ "${NO_COLOR+x}" = x ]; then
+      set -- -e NO_COLOR "$@"
+    fi
+    if [ "${PESQUE_LANG+x}" = x ]; then
+      set -- -e PESQUE_LANG "$@"
+    fi
+    exec_compose "$@"
   else
     run_once "$@"
   fi
@@ -112,10 +150,38 @@ run_cli_with_env() {
   key=$1
   shift
   if service_running; then
-    exec_compose -e "$key" pesque /app/bin/cli "$@"
+    set -- pesque /app/bin/cli "$@"
+    if [ "${PESQUE_DEBUG+x}" = x ]; then
+      set -- -e PESQUE_DEBUG "$@"
+    fi
+    if [ "${NO_COLOR+x}" = x ]; then
+      set -- -e NO_COLOR "$@"
+    fi
+    if [ "${PESQUE_LANG+x}" = x ]; then
+      set -- -e PESQUE_LANG "$@"
+    fi
+    set -- -e "$key" "$@"
+    exec_compose "$@"
   else
-    run_compose -e "$key" --entrypoint /app/bin/cli pesque "$@"
+    run_once_with_env "$key" "$@"
   fi
+}
+
+run_once_with_env() {
+  key=$1
+  shift
+  set -- --entrypoint /app/bin/cli pesque "$@"
+  if [ "${PESQUE_DEBUG+x}" = x ]; then
+    set -- -e PESQUE_DEBUG "$@"
+  fi
+  if [ "${NO_COLOR+x}" = x ]; then
+    set -- -e NO_COLOR "$@"
+  fi
+  if [ "${PESQUE_LANG+x}" = x ]; then
+    set -- -e PESQUE_LANG "$@"
+  fi
+  set -- -e "$key" "$@"
+  run_compose "$@"
 }
 
 run_sh() {
@@ -271,20 +337,28 @@ backup() {
 
 restore() {
   if [ "$#" -eq 1 ] && { [ "$1" = --help ] || [ "$1" = -h ]; }; then
-    printf 'usage: ./pesque restore ARCHIVE_NAME [--dry-run]\n'
+    printf 'usage: ./pesque restore ARCHIVE_NAME [--dry-run] [--yes]\n'
     return
   fi
 
   dry_run=0
-  case "$#" in
-    1) archive=$1 ;;
-    2)
-      [ "$2" = --dry-run ] || die 2 "usage: ./pesque restore ARCHIVE_NAME [--dry-run]"
-      archive=$1
-      dry_run=1
-      ;;
-    *) die 2 "usage: ./pesque restore ARCHIVE_NAME [--dry-run]" ;;
-  esac
+  yes=0
+  archive=''
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --dry-run) dry_run=1 ;;
+      --yes) yes=1 ;;
+      -*) die 2 "usage: ./pesque restore ARCHIVE_NAME [--dry-run] [--yes]" ;;
+      *)
+        [ -z "$archive" ] ||
+          die 2 "usage: ./pesque restore ARCHIVE_NAME [--dry-run] [--yes]"
+        archive=$1
+        ;;
+    esac
+    shift
+  done
+  [ -n "$archive" ] ||
+    die 2 "usage: ./pesque restore ARCHIVE_NAME [--dry-run] [--yes]"
   case "$archive" in
     '' | . | .. | -* | */* | *"$newline"*)
       die 2 "ARCHIVE_NAME must be a filename directly inside $backup_dir"
@@ -304,10 +378,41 @@ restore() {
       *"$newline"*) die 3 "unexpected Compose service state; restore was not run" ;;
       *) die 3 "the Compose service is running; stop it with 'docker compose stop pesque' before restore" ;;
     esac
-    run_once restore "/backups/$archive"
+    if [ "$yes" -eq 1 ]; then
+      run_once restore --yes "/backups/$archive"
+    else
+      run_once restore "/backups/$archive"
+    fi
   else
-    run_cli restore --dry-run "/backups/$archive"
+    if [ "$yes" -eq 1 ]; then
+      run_cli restore --dry-run --yes "/backups/$archive"
+    else
+      run_cli restore --dry-run "/backups/$archive"
+    fi
   fi
+}
+
+health() {
+  [ "$#" -eq 0 ] || die 2 "usage: ./pesque health"
+  need_docker
+
+  if ! id=$(compose ps --quiet --status running pesque 2>/dev/null); then
+    die 3 "could not query the Compose service state"
+  fi
+  case "$id" in
+    '' | *"$newline"*) die 3 "pesque is not running" ;;
+  esac
+
+  if ! status=$(docker inspect --format \
+    '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id" 2>/dev/null); then
+    die 3 "could not inspect the pesque container"
+  fi
+
+  case "$status" in
+    healthy) printf 'healthy\n' ;;
+    none) die 3 "pesque container has no Docker HEALTHCHECK configured" ;;
+    *) die 3 "pesque is not healthy (status: $status)" ;;
+  esac
 }
 
 main() {
@@ -323,6 +428,7 @@ main() {
       ;;
     backup) backup "$@" ;;
     restore) restore "$@" ;;
+    health) health "$@" ;;
     *) run_domain "$command" "$@" ;;
   esac
 }

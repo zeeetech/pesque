@@ -49,6 +49,20 @@ defmodule Pesque.Cli.ExplainTest do
       assert %{next: nil} = Explain.for_reason({:unwritable, "/tmp/x", :eacces})
     end
 
+    test "explains password and invite-code failures" do
+      assert %{
+               problem: "the passwords did not match",
+               next: nil,
+               detail: nil
+             } = Explain.for_reason(:password_mismatch)
+
+      assert %{
+               problem: "an invite code is required",
+               next: "pass --code CODE",
+               detail: nil
+             } = Explain.for_reason(:invite_code_required)
+    end
+
     test "explains the CLI and control-socket domain failures" do
       explanations = [
         {:invalid_code_count, "invite code count must be between 1 and 1000", nil},

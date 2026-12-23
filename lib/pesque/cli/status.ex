@@ -14,13 +14,20 @@ defmodule Pesque.Cli.Status do
 
   alias Pesque.Cli.Input
   alias Pesque.Cli.Output
+  alias Pesque.Cli.Style
   alias Pesque.Identity
   alias Pesque.Cli.Runtime
   alias Pesque.RepoStore
   alias Pesque.Storage
   alias Pesque.Control.Client
 
-  @usage "usage: pesque status"
+  @usage """
+  usage: pesque status [--json]
+
+  Examples:
+    pesque status
+    pesque status --json
+  """
 
   # Two spaces past the widest label ("handle domain"), so the values line up.
   @label_width 15
@@ -48,9 +55,9 @@ defmodule Pesque.Cli.Status do
   def report(data) do
     sections =
       [
-        [gettext("server") | server_fields(data.server)],
-        [gettext("accounts") | account_fields(data.accounts)],
-        [gettext("storage") | storage_fields(data.storage)],
+        [Style.heading(gettext("server")) | server_fields(data.server)],
+        [Style.heading(gettext("accounts")) | account_fields(data.accounts)],
+        [Style.heading(gettext("storage")) | storage_fields(data.storage)],
         crawler_lines(data.crawlers)
       ] ++ live_node_section(data)
 
@@ -85,19 +92,20 @@ defmodule Pesque.Cli.Status do
   defp storage_fields(storage) do
     [
       field("data dir", storage.data_dir),
-      field("database", bytes(storage.database_bytes)),
-      field("blobs", bytes(storage.blob_bytes))
+      field("database", Style.human_bytes(storage.database_bytes)),
+      field("blobs", Style.human_bytes(storage.blob_bytes))
     ]
   end
 
-  defp crawler_lines([]), do: [gettext("crawlers"), ["  ", gettext("none configured")]]
-  defp crawler_lines(crawlers), do: [gettext("crawlers") | Enum.map(crawlers, &["  ", &1])]
+  defp crawler_lines([]),
+    do: [Style.heading(gettext("crawlers")), ["  ", gettext("none configured")]]
+
+  defp crawler_lines(crawlers),
+    do: [Style.heading(gettext("crawlers")) | Enum.map(crawlers, &["  ", &1])]
 
   defp field(label, value) do
     ["  ", String.pad_trailing(label, @label_width), to_string(value)]
   end
-
-  defp bytes(size), do: gettext("%{n} bytes", n: size)
 
   # The imperative half: read the world, hand the pure report a plain map.
 
@@ -129,7 +137,7 @@ defmodule Pesque.Cli.Status do
   defp live_node_section(%{live_node: live_node}) do
     [
       [
-        gettext("live node"),
+        Style.heading(gettext("live node")),
         field("repo servers", live_node["repo_servers"]),
         field("firehose subscribers", live_node["firehose_subscribers"]),
         field("last seq", live_node["last_seq"])

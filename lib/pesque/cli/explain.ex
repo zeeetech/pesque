@@ -175,6 +175,14 @@ defmodule Pesque.Cli.Explain do
     }
   end
 
+  def for_reason(:password_mismatch) do
+    %{
+      problem: gettext("the passwords did not match"),
+      next: nil,
+      detail: nil
+    }
+  end
+
   def for_reason(:account_not_updated) do
     %{
       problem: gettext("the account row could not be updated"),
@@ -255,6 +263,14 @@ defmodule Pesque.Cli.Explain do
     %{
       problem: gettext("invite use count must be between 1 and 1000"),
       next: nil,
+      detail: nil
+    }
+  end
+
+  def for_reason(:invite_code_required) do
+    %{
+      problem: gettext("an invite code is required"),
+      next: gettext("pass --code CODE"),
       detail: nil
     }
   end

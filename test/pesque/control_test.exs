@@ -78,7 +78,8 @@ defmodule Pesque.ControlTest do
   end
 
   test "decodes known remote domain errors back to atoms" do
-    for error <- ~w(invalid_arguments invalid_code_count crawl_failed) do
+    for error <-
+          ~w(invalid_arguments invalid_code_count crawl_failed password_mismatch invite_code_required) do
       {path, _fake} = fake_server(%{"ok" => false, "error" => error})
 
       assert {:error, {:remote, reason}} = Client.call("ping", %{}, socket_path: path)
@@ -166,7 +167,7 @@ defmodule Pesque.ControlTest do
     assert Process.alive?(repo_pid)
 
     assert {:ok, ^did} =
-             Client.call("account.takedown", %{"did" => did}, socket_path: path)
+             Client.call("account.deactivate", %{"did" => did}, socket_path: path)
 
     assert_account_frame()
     assert %Accounts.User{active: false} = Accounts.get_user(did)
@@ -187,6 +188,17 @@ defmodule Pesque.ControlTest do
     assert_account_frame()
     assert is_nil(Accounts.get_user(did))
     refute Process.alive?(repo_pid)
+  end
+
+  test "revokes an invite code over the socket and reports a missing one" do
+    {path, _server} = start_server()
+    {:ok, [%{codes: [code]}]} = Accounts.create_invite_codes(1, 1)
+
+    assert {:ok, %{"status" => "ok", "code" => ^code}} =
+             Client.call("invite.revoke", %{"code" => code}, socket_path: path)
+
+    assert {:error, {:remote, :not_found}} =
+             Client.call("invite.revoke", %{"code" => code}, socket_path: path)
   end
 
   test "returns unavailable when there is no control server" do

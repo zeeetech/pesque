@@ -6,14 +6,26 @@ defmodule Pesque.Cli.Config do
   """
 
   alias Pesque.Cli.Input
+  alias Pesque.Cli.Output
   alias Pesque.Config
 
   @usage """
-  usage: pesque config validate
+  usage: pesque config validate [--json]
          pesque config template [--out PATH]
+
+  Examples:
+    pesque config validate
+    pesque config validate --json
+    pesque config template --out pesque.conf
   """
 
-  @validate_usage "usage: pesque config validate"
+  @validate_usage """
+  usage: pesque config validate [--json]
+
+  Examples:
+    pesque config validate
+    pesque config validate --json
+  """
   @template_usage "usage: pesque config template [--out PATH]"
 
   def run(["--help"]), do: {:help, @usage}
@@ -23,11 +35,21 @@ defmodule Pesque.Cli.Config do
   def run(["help"]), do: {:help, @usage}
 
   def run(["validate" | argv]) do
-    with {:ok, _opts, []} <- Input.options(argv, [], @validate_usage),
+    with {:ok, opts, []} <- Input.options(argv, [json: :boolean], @validate_usage),
          {:ok, settings} <- Config.effective() do
-      IO.puts("config file: #{Config.path()}")
-      IO.puts("")
-      Enum.each(Config.settings(settings), &print_setting/1)
+      if opts[:json] do
+        Output.json(%{
+          "config" => %{
+            "path" => Config.path(),
+            "settings" => settings_json(settings)
+          }
+        })
+      else
+        IO.puts("config file: #{Config.path()}")
+        IO.puts("")
+        Enum.each(Config.settings(settings), &print_setting/1)
+      end
+
       :ok
     end
   end
@@ -64,4 +86,16 @@ defmodule Pesque.Cli.Config do
   defp format(values) when is_list(values), do: Enum.join(values, ",")
   defp format(value) when is_atom(value), do: Atom.to_string(value)
   defp format(value), do: to_string(value)
+
+  defp settings_json(settings) do
+    settings
+    |> Config.settings()
+    |> Map.new(fn {key, value} -> {to_string(key), json_value(value)} end)
+  end
+
+  defp json_value(nil), do: nil
+  defp json_value(value) when is_boolean(value), do: value
+  defp json_value(values) when is_list(values), do: Enum.map(values, &json_value/1)
+  defp json_value(value) when is_atom(value), do: Atom.to_string(value)
+  defp json_value(value) when is_binary(value) or is_integer(value), do: value
 end

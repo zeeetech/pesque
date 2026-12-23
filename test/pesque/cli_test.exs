@@ -23,7 +23,7 @@ defmodule Pesque.CliTest do
     end
 
     test "verbs that take a subcommand answer usage without one" do
-      for verb <- ~w(account invite config crawl) do
+      for verb <- ~w(account invite config) do
         assert {:usage, _text} = Cli.run([verb])
       end
     end
@@ -99,6 +99,43 @@ defmodule Pesque.CliTest do
       assert output =~ "url_scheme"
       assert output =~ "hostname"
       assert output =~ "pds.example.com"
+    end
+
+    test "prints one JSON object with the path and effective settings" do
+      path =
+        Path.join(
+          System.tmp_dir!(),
+          "pesque-cli-json-#{System.unique_integer([:positive])}.conf"
+        )
+
+      File.write!(
+        path,
+        "url_scheme = https\nhostname = pds.example.com\nport = 4000\ndata_dir = /data\n"
+      )
+
+      on_exit(fn -> File.rm(path) end)
+
+      previous = System.get_env("PDS_CONFIG")
+      System.put_env("PDS_CONFIG", path)
+      on_exit(fn -> restore_config(previous) end)
+
+      output =
+        ExUnit.CaptureIO.capture_io(fn ->
+          assert :ok = Cli.run(["config", "validate", "--json"])
+        end)
+
+      refute output =~ "config file:"
+
+      assert {:ok, %{"config" => %{"path" => ^path, "settings" => settings}}} =
+               JSON.decode(output)
+
+      assert settings["url_scheme"] == "https"
+      assert settings["hostname"] == "pds.example.com"
+      assert settings["port"] == 4000
+      assert settings["data_dir"] == "/data"
+      assert settings["mode"] == "single"
+      assert settings["crawler"] == []
+      assert settings["lexicon_aggregator"] == nil
     end
 
     test "fails naming the line of an unknown key in the config file" do
@@ -237,7 +274,7 @@ defmodule Pesque.CliTest do
     end
   end
 
-  describe "account email-token and reset-token" do
+  describe "account token" do
     # Like the other account verbs, these boot the app themselves; the database
     # setup is what makes the rows and the keys the verbs read.
     setup do
@@ -253,32 +290,55 @@ defmodule Pesque.CliTest do
       %{user: user}
     end
 
-    test "email-token prints a single-use code for the account", %{user: user} do
+    test "the email purpose prints a single-use code for the account", %{user: user} do
       output =
         ExUnit.CaptureIO.capture_io(fn ->
-          assert :ok = Cli.run(["account", "email-token", "--did", user.did])
+          assert :ok =
+                   Cli.run(["account", "token", "--purpose", "email", "--did", user.did])
         end)
 
-      assert output =~ "email token for #{user.did}:"
-      assert output =~ "confirmEmail or updateEmail spends it"
+      assert output =~ "email token for #{user.handle}:"
+      assert output =~ "(expires "
     end
 
-    test "reset-token prints a single-use code for the account", %{user: user} do
+    test "the password-reset purpose prints a single-use code for the account", %{user: user} do
       output =
         ExUnit.CaptureIO.capture_io(fn ->
-          assert :ok = Cli.run(["account", "reset-token", "--handle", user.handle])
+          assert :ok =
+                   Cli.run([
+                     "account",
+                     "token",
+                     "--purpose",
+                     "password-reset",
+                     "--handle",
+                     user.handle
+                   ])
         end)
 
-      assert output =~ "password reset token for #{user.did}:"
-      assert output =~ "resetPassword spends it"
+      assert output =~ "reset token for #{user.handle}:"
+      assert output =~ "(expires "
     end
 
-    test "an unknown account answers not_found for both verbs", %{user: user} do
+    test "an unknown account answers not_found for both purposes", %{user: user} do
       assert {:error, :not_found} =
-               Cli.run(["account", "email-token", "--did", "did:web:nope:nobody"])
+               Cli.run([
+                 "account",
+                 "token",
+                 "--purpose",
+                 "email",
+                 "--did",
+                 "did:web:nope:nobody"
+               ])
 
       assert {:error, :not_found} =
-               Cli.run(["account", "reset-token", "--did", "did:web:nope:nobody"])
+               Cli.run([
+                 "account",
+                 "token",
+                 "--purpose",
+                 "password-reset",
+                 "--did",
+                 "did:web:nope:nobody"
+               ])
 
       _ = user
     end

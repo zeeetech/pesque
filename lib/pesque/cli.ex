@@ -21,7 +21,8 @@ defmodule Pesque.Cli do
     Locale,
     Migrate,
     Restore,
-    Status
+    Status,
+    Style
   }
 
   @verbs ~w(account invite migrate doctor status backup restore config crawl)
@@ -43,7 +44,7 @@ defmodule Pesque.Cli do
         System.halt(1)
 
       {:error, reason} ->
-        IO.puts(:stderr, "error: " <> Explain.render(reason))
+        IO.puts(:stderr, Style.error("error: ") <> Explain.render(reason))
         System.halt(1)
 
       {:usage, text} ->
@@ -129,37 +130,40 @@ defmodule Pesque.Cli do
     """
     usage: pesque <verb> [flags]
 
-      account create --handle H --email E [--identity web|plc] [--public-ip IP]
-      account list [--status active|deactivated] [--grep PATTERN]
-      account show --did D | --handle H
-      account delete --did D | --handle H [--dry-run]
-      account takedown --did D | --handle H
-      account activate --did D | --handle H
-      account reset-password --did D | --handle H
-      account plc-token --did D | --handle H
-      account email-token --did D | --handle H
-      account reset-token --did D | --handle H
-      account app-passwords --did D | --handle H
-      account revoke-app-password --did D | --handle H --name N
-      invite create [--count N] [--uses N] [--for DID]
+      account create --handle H --email E [--identity web|plc] [--public-ip IP] [--json]
+      account list [--status active|deactivated] [--grep PATTERN] [--json]
+      account show (--did D | --handle H) [--json]
+      account delete (--did D | --handle H) [--dry-run]
+      account deactivate (--did D | --handle H)
+      account activate (--did D | --handle H)
+      account reset-password (--did D | --handle H)
+      account token --purpose plc|email|password-reset (--did D | --handle H) [--json]
+      account app-passwords (--did D | --handle H) [--json]
+      account revoke-app-password (--did D | --handle H) --name N
+      invite create [--count N] [--uses N] [--for DID] [--json]
+      invite list [--include-used] [--json]
+      invite revoke --code CODE
       migrate --old-pds URL --handle H --email E [--plc-token T]
       doctor [--local] [--json]
-      status
+      status [--json]
       backup [--out DIR]
       restore (--archive PATH | PATH) [--dry-run] [--yes]
-      config validate
+      config validate [--json]
       config template [--out PATH]
-      crawl request
+      crawl [--json]
 
-    The read verbs (account list, account show, account app-passwords, doctor,
-    status) take --json for machine-readable output on stdout; every verb
-    takes --help for its usage.
+    Examples:
+      pesque doctor
+      pesque status --json
+      pesque account create --handle alice.example.com --email alice@example.com
+      pesque account token --purpose plc --handle alice.example.com
 
-    Pass --debug (or set PESQUE_DEBUG=1) to print dispatch and control-socket
-    diagnostics on stderr.
+    Verbs that support --json write one JSON object on stdout and keep errors on
+    stderr; every verb accepts --help (-h). Pass --debug (or set PESQUE_DEBUG=1)
+    for dispatch and control-socket diagnostics; set NO_COLOR=1 to disable color.
 
-    Passwords come from a no-echo prompt, or from a line on stdin so they
-    can be piped, never argv or the environment.
+    Passwords come from a no-echo prompt, or from a line on stdin so they can be
+    piped, never argv or the environment.
     """
   end
 end

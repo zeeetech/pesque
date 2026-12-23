@@ -7,6 +7,8 @@ defmodule Pesque.Cli.Debug do
   another caller. `PESQUE_DEBUG` provides the same switch for a release run.
   """
 
+  alias Pesque.Cli.Style
+
   @env_name "PESQUE_DEBUG"
   @truthy ["1", "true", "yes"]
 
@@ -23,7 +25,7 @@ defmodule Pesque.Cli.Debug do
   @doc "Writes a debug line to stderr when debug is enabled."
   def log(message) do
     if enabled?() do
-      IO.puts(:stderr, "[debug] " <> to_string(message))
+      IO.puts(:stderr, Style.dim("[debug] " <> to_string(message)))
     end
 
     :ok
@@ -31,7 +33,7 @@ defmodule Pesque.Cli.Debug do
 
   @doc "Writes an operator note to stderr."
   def note(message) do
-    IO.puts(:stderr, "note: " <> to_string(message))
+    IO.puts(:stderr, Style.warn("note:") <> " " <> to_string(message))
     :ok
   end
 end
