@@ -26,6 +26,8 @@ defmodule Pesque.Cli do
   }
 
   @verbs ~w(account invite migrate doctor status backup restore config crawl)
+  @secret_flags ~w(--plc-token --code --password --secret --token)
+  @redacted "[REDACTED]"
 
   @doc "The verbs the release wrapper dispatches, in the order it names them."
   def verbs, do: @verbs
@@ -61,8 +63,30 @@ defmodule Pesque.Cli do
     {debug?, argv} = extract_debug(argv)
     Debug.put(debug?)
     Locale.put()
-    Debug.log("dispatching: #{inspect(argv)}")
+    Debug.log("dispatching: #{inspect(redact_secrets(argv))}")
     dispatch(argv)
+  end
+
+  defp redact_secrets(argv), do: redact_secrets(argv, [])
+
+  defp redact_secrets([flag, _value | rest], acc) when flag in @secret_flags do
+    redact_secrets(rest, [@redacted, flag | acc])
+  end
+
+  defp redact_secrets([arg | rest], acc) do
+    case redacted_argument(arg) do
+      {:secret, prefix} -> redact_secrets(rest, [prefix <> @redacted | acc])
+      :plain -> redact_secrets(rest, [arg | acc])
+    end
+  end
+
+  defp redact_secrets([], acc), do: Enum.reverse(acc)
+
+  defp redacted_argument(arg) do
+    Enum.find_value(@secret_flags, :plain, fn flag ->
+      prefix = flag <> "="
+      if String.starts_with?(arg, prefix), do: {:secret, prefix}
+    end)
   end
 
   defp extract_debug(argv) do

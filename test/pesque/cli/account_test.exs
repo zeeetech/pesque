@@ -86,7 +86,8 @@ defmodule Pesque.Cli.AccountTest do
       assert {:ok, "secret"} =
                Input.password_confirm("password: ", "confirm: ",
                  prompt_fun: prompt_fun,
-                 interactive: true
+                 interactive: true,
+                 stdin_terminal?: fn -> flunk("interactive override was not preserved") end
                )
 
       assert_received {:prompt, "password: "}
@@ -115,11 +116,41 @@ defmodule Pesque.Cli.AccountTest do
       assert {:ok, "secret"} =
                Input.password_confirm("password: ", "confirm: ",
                  prompt_fun: prompt_fun,
-                 interactive: false
+                 interactive: false,
+                 stdin_terminal?: fn -> flunk("interactive override was not preserved") end
                )
 
       assert_received {:prompt, "password: "}
       refute_received {:prompt, "confirm: "}
+    end
+
+    test "auto-detection reads stdin's terminal status instead of stdout's" do
+      prompt_fun = fn prompt ->
+        send(self(), {:prompt, prompt})
+        {:ok, "secret"}
+      end
+
+      assert {:ok, "secret"} =
+               Input.password_confirm("password: ", "confirm: ",
+                 prompt_fun: prompt_fun,
+                 stdin_terminal?: fn -> false end
+               )
+
+      assert_received {:prompt, "password: "}
+      refute_received {:prompt, "confirm: "}
+    end
+
+    test "auto-detection still confirms when stdin is a terminal" do
+      prompt_fun = fn
+        "password: " -> {:ok, "first"}
+        "confirm: " -> {:ok, "second"}
+      end
+
+      assert {:error, :password_mismatch} =
+               Input.password_confirm("password: ", "confirm: ",
+                 prompt_fun: prompt_fun,
+                 stdin_terminal?: fn -> true end
+               )
     end
   end
 

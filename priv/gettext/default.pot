@@ -910,7 +910,7 @@ msgstr ""
 msgid "crawlers"
 msgstr ""
 
-#: lib/pesque/cli/restore.ex:89
+#: lib/pesque/cli/restore.ex:90
 #, elixir-autogen, elixir-format
 msgid "dry run: nothing has been restored"
 msgstr ""
@@ -925,7 +925,7 @@ msgstr ""
 msgid "firehose events already emitted survive this deletion"
 msgstr ""
 
-#: lib/pesque/cli/restore.ex:102
+#: lib/pesque/cli/restore.ex:103
 #, elixir-autogen, elixir-format
 msgid "if anything stops the swap, the previous state is left in the .old files"
 msgstr ""
@@ -1191,7 +1191,7 @@ msgstr ""
 msgid "could not delete the account"
 msgstr ""
 
-#: lib/pesque/cli/restore.ex:100
+#: lib/pesque/cli/restore.ex:101
 #, elixir-autogen, elixir-format
 msgid "dry run complete; no files were modified"
 msgstr ""

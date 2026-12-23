@@ -170,6 +170,37 @@ defmodule Pesque.Cli.RestoreTest do
     assert_receive {:restored, ^archive}
   end
 
+  test "a server appearing during confirmation aborts before restoring" do
+    archive = valid_archive()
+    parent = self()
+    {:ok, checks} = Agent.start_link(fn -> 0 end)
+
+    live? = fn ->
+      check = Agent.get_and_update(checks, fn count -> {count + 1, count + 1} end)
+      send(parent, {:live_check, check})
+      check > 1
+    end
+
+    ExUnit.CaptureIO.capture_io(fn ->
+      assert {:error, :live_server_running} =
+               Restore.run(
+                 ["--archive", archive],
+                 live?: live?,
+                 confirm: fn _prompt, _opts ->
+                   send(parent, :confirmed)
+                   :ok
+                 end,
+                 restore_fun: fn _ ->
+                   flunk("the archive was restored after a server appeared")
+                 end
+               )
+    end)
+
+    assert_receive {:live_check, 1}
+    assert_receive :confirmed
+    assert_receive {:live_check, 2}
+  end
+
   test "--yes confirms the restore without a prompt" do
     archive = valid_archive()
     parent = self()
