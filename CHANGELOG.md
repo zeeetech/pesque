@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.21.0](https://github.com/zeeetech/pesque/compare/pesque-v1.20.0...pesque-v1.21.0) (2026-12-23)
+
+
+### Features
+
+* **cli:** clean up verbs, add TTY styling, JSON parity, and align wrappers ([b1fbadd](https://github.com/zeeetech/pesque/commit/b1fbadd4b343799801646fd6384aa3b67e73506f))
+* **doctor:** add deep local, oauth, firehose, key, and plc health checks ([c51daed](https://github.com/zeeetech/pesque/commit/c51daed65014a084475d1d12c7a54224688208a9))
+* **spaces:** add Phase 0 crypto primitives, P-256 KEM keys, and reserveKemKey ([04840e6](https://github.com/zeeetech/pesque/commit/04840e6a6181f7d294e3760ae600c35038186f79))
+* **spaces:** add Phase 1 isolated space schema, blob guards, and space OAuth scopes ([7102549](https://github.com/zeeetech/pesque/commit/71025491e7a32b6b9a699f6962457b88348423cd))
+* **spaces:** add Phase 2 space lifecycle, record CRUD, policy engine, and XRPC endpoints ([73d9aea](https://github.com/zeeetech/pesque/commit/73d9aea79aec9b252b8e755c97cbc1d1ee85bfe9))
+* **spaces:** add Phase 3 federation and Phase 4 archival ([3d2c4b4](https://github.com/zeeetech/pesque/commit/3d2c4b42b57f22a9cd83f2c180082a748ca7c82c))
+
+
+### Bug Fixes
+
+* **cli:** address CodeRabbit review findings ([705dc25](https://github.com/zeeetech/pesque/commit/705dc25e96bb48e09ec5c20610c91dfe9310c782))
+* **cli:** repair live-node errors, debug mode, parsing, and safety rails ([391118e](https://github.com/zeeetech/pesque/commit/391118e531332effd91e9f1d7e71bc8653e054dd))
+
 ## [1.20.0](https://github.com/zeeetech/pesque/compare/pesque-v1.19.2...pesque-v1.20.0) (2026-12-22)
 
 
