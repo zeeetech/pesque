@@ -118,7 +118,7 @@ fi
 
 compose stop pesque
 "$bundle/pesque" status --json >/dev/null
-"$bundle/pesque" restore "$archive"
+"$bundle/pesque" restore "$archive" --yes
 [ -z "$(compose ps --quiet pesque)" ] || {
   printf 'error: restore started the service\n' >&2
   exit 1
