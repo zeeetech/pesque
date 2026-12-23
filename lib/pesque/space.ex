@@ -11,17 +11,76 @@ defmodule Pesque.Space do
   alias Pesque.Accounts.Users
   alias Pesque.Blob
   alias Pesque.OAuth.{Grants, Permission}
-  alias Pesque.Space.{Policy, Store, Uri}
+  alias Pesque.Space.{Archive, Policy, Store, Sync, Uri}
   alias Pesque.Tid
 
   @type actor :: %{
           did: String.t(),
           grants: [term()] | nil,
           client_id: String.t() | nil,
-          auth_kind: :oauth | :space_credential
+          auth_kind: :oauth | :space_credential | :space_delegation
         }
 
   @type error :: {:error, term()}
+
+  @doc false
+  defdelegate get_delegation_token(actor, params), to: Sync
+  defdelegate get_delegation_token(actor, params, opts), to: Sync
+
+  @doc false
+  defdelegate authorize_space_sync(actor, params), to: Sync
+  defdelegate authorize_space_sync(actor, params, opts), to: Sync
+
+  @doc false
+  defdelegate list_writers(actor, params), to: Sync
+  defdelegate list_writers(actor, params, opts), to: Sync
+
+  @doc false
+  defdelegate get_latest_commit(actor, params), to: Sync
+  defdelegate get_latest_commit(actor, params, opts), to: Sync
+
+  @doc false
+  defdelegate get_repo(actor, params), to: Sync
+  defdelegate get_repo(actor, params, opts), to: Sync
+
+  @doc false
+  defdelegate list_repo_ops(actor, params), to: Sync
+  defdelegate list_repo_ops(actor, params, opts), to: Sync
+
+  @doc false
+  defdelegate notify_repo_update(actor, params), to: Sync
+  defdelegate notify_repo_update(actor, params, opts), to: Sync
+
+  @doc false
+  defdelegate notify_space_update(actor, params), to: Sync
+  defdelegate notify_space_update(actor, params, opts), to: Sync
+
+  @doc false
+  defdelegate confirm_registration(actor, params), to: Sync
+  defdelegate confirm_registration(actor, params, opts), to: Sync
+
+  @doc false
+  defdelegate notify_credentials_revoked(actor, params), to: Sync
+  defdelegate notify_credentials_revoked(actor, params, opts), to: Sync
+
+  @doc false
+  defdelegate handle_local_notification(kind, payload), to: Sync
+
+  @doc false
+  defdelegate export_repo_star(actor, params), to: Archive
+  defdelegate export_repo_star(actor, params, opts), to: Archive
+
+  @doc false
+  defdelegate import_repo(actor, archive_binary), to: Archive
+  defdelegate import_repo(actor, archive_binary, opts), to: Archive
+
+  @doc false
+  defdelegate export_space_meta(actor, params), to: Archive
+  defdelegate export_space_meta(actor, params, opts), to: Archive
+
+  @doc false
+  defdelegate import_space_meta(actor, archive_binary), to: Archive
+  defdelegate import_space_meta(actor, archive_binary, opts), to: Archive
 
   @doc """
   Creates a space authority by `actor`.
@@ -105,8 +164,12 @@ defmodule Pesque.Space do
              clear_members: clear_members,
              publish_writes: publish_writes
            ) do
-        {:ok, result} -> {:ok, %{space: result.space, policy: result.policy}}
-        {:error, _reason} = error -> error
+        {:ok, result} ->
+          enqueue_space_update(ref, result)
+          {:ok, %{space: result.space, policy: result.policy}}
+
+        {:error, _reason} = error ->
+          error
       end
     end
   end
@@ -126,10 +189,20 @@ defmodule Pesque.Space do
              skey: ref.skey,
              manage: [:delete]
            ) do
+      peer_dids = registered_peer_dids(ref)
+      space_rev = Store.get_space_rev(ref)
+      Sync.revoke_and_notify_peers(ref, peer_dids)
+
       case Store.delete_space(ref) do
-        {:ok, _result} -> :ok
-        {:error, :space_deleted} -> {:error, :space_not_found}
-        {:error, _reason} = error -> error
+        {:ok, _result} ->
+          Sync.enqueue_space_update_notifications(ref, space_rev)
+          :ok
+
+        {:error, :space_deleted} ->
+          {:error, :space_not_found}
+
+        {:error, _reason} = error ->
+          error
       end
     end
   end
@@ -191,6 +264,7 @@ defmodule Pesque.Space do
            ),
          {:ok, _space} <- Store.get_active_space(ref),
          {:ok, removed} <- Store.remove_writer(ref, writer_did) do
+      enqueue_space_update(ref, removed)
       {:ok, %{removed: removed}}
     end
   end
@@ -210,8 +284,12 @@ defmodule Pesque.Space do
       case Store.apply_writes(ref, params[:repo], [
              {:create, collection, rkey, params[:record], params[:swap_cid]}
            ]) do
-        {:ok, result} -> format_single_write_result(result)
-        {:error, _reason} = error -> error
+        {:ok, result} ->
+          enqueue_space_update(ref, result)
+          format_single_write_result(result)
+
+        {:error, _reason} = error ->
+          error
       end
     end
   end
@@ -239,8 +317,12 @@ defmodule Pesque.Space do
         case Store.apply_writes(ref, params[:repo], [
                {:put, collection, rkey, params[:record], params[:swap_cid]}
              ]) do
-          {:ok, result} -> format_single_write_result(result)
-          {:error, _reason} = error -> error
+          {:ok, result} ->
+            enqueue_space_update(ref, result)
+            format_single_write_result(result)
+
+          {:error, _reason} = error ->
+            error
         end
       end
     end
@@ -258,10 +340,11 @@ defmodule Pesque.Space do
          :ok <- require_rkey(rkey),
          :ok <- authorize_record_write(actor, ref, params[:repo], collection, rkey),
          :ok <- check_write_scope(actor, ref, collection, :delete),
-         {:ok, _result} <-
+         {:ok, result} <-
            Store.apply_writes(ref, params[:repo], [
              {:delete, collection, rkey, params[:swap_cid]}
            ]) do
+      enqueue_space_update(ref, result)
       :ok
     end
   end
@@ -279,6 +362,7 @@ defmodule Pesque.Space do
          :ok <- validate_writes_shape(writes),
          {:ok, parsed_writes} <- parse_writes(actor, ref, writes),
          {:ok, result} <- Store.apply_writes(ref, repo, parsed_writes) do
+      enqueue_space_update(ref, result)
       results = formatted_store_results(result)
       {:ok, %{results: format_apply_results(parsed_writes, results)}}
     end
@@ -303,8 +387,12 @@ defmodule Pesque.Space do
         end
 
       case Store.clear_records(ref, repo, keep_collections) do
-        {:ok, _result} -> :ok
-        {:error, _reason} = error -> error
+        {:ok, result} ->
+          enqueue_space_update(ref, result)
+          :ok
+
+        {:error, _reason} = error ->
+          error
       end
     end
   end
@@ -419,6 +507,7 @@ defmodule Pesque.Space do
          {:ok, members} <- Policy.normalize_members(members_input),
          {:ok, result} <-
            Store.put_members(ref, members, publish_members: Policy.publish_members?(space.policy)) do
+      enqueue_space_update(ref, result)
       removed_writers = format_removed_writers(Map.get(result, :removed_writers))
       {:ok, %{removed_writers: removed_writers}}
     end
@@ -445,6 +534,8 @@ defmodule Pesque.Space do
          {:ok, dids} <- validate_member_dids(dids_input),
          {:ok, result} <-
            Store.remove_members(ref, dids, publish_members: Policy.publish_members?(space.policy)) do
+      enqueue_space_update(ref, result)
+      Sync.revoke_and_notify_peers(ref, dids)
       removed_writers = format_removed_writers(Map.get(result, :removed_writers))
       {:ok, %{removed_writers: removed_writers}}
     end
@@ -477,7 +568,8 @@ defmodule Pesque.Space do
 
   @spec check_scope(actor(), keyword()) ::
           :ok | {:error, {:insufficient_scope, String.t()}}
-  defp check_scope(actor, opts) do
+  @doc false
+  def check_scope(actor, opts) do
     case actor_auth_kind(actor) do
       :space_credential ->
         :ok
@@ -538,8 +630,9 @@ defmodule Pesque.Space do
     end
   end
 
+  @doc false
   @spec ensure_active_host(String.t()) :: :ok | error()
-  defp ensure_active_host(space_did) do
+  def ensure_active_host(space_did) do
     case Users.get_user(space_did) do
       nil -> {:error, :space_not_found}
       %{active: false} -> {:error, :repo_deactivated}
@@ -574,8 +667,22 @@ defmodule Pesque.Space do
     end
   end
 
+  @doc false
+  @spec check_read_scope(actor(), map()) :: :ok | error()
+  def check_read_scope(actor, ref) do
+    action = if actor.did == ref.space_did, do: :read_self, else: :read
+
+    check_scope(actor,
+      space_type: ref.space_type,
+      authority: ref.space_did,
+      skey: ref.skey,
+      action: [action]
+    )
+  end
+
+  @doc false
   @spec check_read_scope(actor(), map(), String.t()) :: :ok | error()
-  defp check_read_scope(actor, ref, repo) do
+  def check_read_scope(actor, ref, repo) do
     action = if repo == actor.did, do: :read_self, else: :read
 
     check_scope(actor,
@@ -586,8 +693,9 @@ defmodule Pesque.Space do
     )
   end
 
+  @doc false
   @spec authorize_read_space(actor(), map()) :: :ok | error()
-  defp authorize_read_space(actor, ref) do
+  def authorize_read_space(actor, ref) do
     case Users.get_user(ref.space_did) do
       nil ->
         {:error, :space_not_found}
@@ -656,7 +764,8 @@ defmodule Pesque.Space do
 
   @spec check_write_scope(actor(), map(), String.t(), :create | :update | :delete) ::
           :ok | error()
-  defp check_write_scope(actor, ref, collection, action) do
+  @doc false
+  def check_write_scope(actor, ref, collection, action) do
     check_scope(actor,
       space_type: ref.space_type,
       authority: ref.space_did,
@@ -1025,6 +1134,32 @@ defmodule Pesque.Space do
       "read" => get_first(member, [:can_read, :read, "can_read", "read"]),
       "write" => get_first(member, [:can_write, :write, "can_write", "write"])
     }
+  end
+
+  @spec enqueue_space_update(map(), term()) :: :ok
+  defp enqueue_space_update(ref, result) do
+    space_rev =
+      case result do
+        %{space_rev: rev} when is_binary(rev) -> rev
+        _other -> nil
+      end
+
+    Sync.enqueue_space_update_notifications(ref, space_rev || Store.get_space_rev(ref))
+  end
+
+  @spec registered_peer_dids(map()) :: [String.t()]
+  defp registered_peer_dids(ref) do
+    registration_dids =
+      ref
+      |> Store.list_registrations()
+      |> Enum.map(& &1.syncer_did)
+
+    credential_dids =
+      ref
+      |> Store.list_sync_credentials()
+      |> Enum.map(& &1.peer_did)
+
+    Enum.uniq(registration_dids ++ credential_dids)
   end
 
   @spec get_first(term(), [term()]) :: term()

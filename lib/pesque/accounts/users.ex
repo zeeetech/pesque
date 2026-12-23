@@ -749,11 +749,13 @@ defmodule Pesque.Accounts.Users do
     %{
       user: user,
       key_path: Keys.path(did),
+      kem_key_path: Keys.kem_path(did),
       rotation_key_path: Pesque.Plc.Keys.rotation_path(did),
       blob_dir: Path.join(Storage.blobs_dir(), Storage.digest_name(did)),
       record_count: RepoStore.record_count(did),
       block_count: RepoStore.block_count(did),
-      event_count: RepoStore.event_count(did)
+      event_count: RepoStore.event_count(did),
+      spaces: Pesque.Space.Store.account_deletion_summary(did)
     }
   end
 
@@ -788,6 +790,7 @@ defmodule Pesque.Accounts.Users do
         fn ->
           with :ok <- Tokens.spend(token_row) do
             RepoStore.delete_repo_data!(user.did)
+            Pesque.Space.Store.delete_account_space_data!(user.did)
             Repo.delete_all(from t in RefreshToken, where: t.did == ^user.did)
             Repo.delete_all(from t in Token, where: t.did == ^user.did)
             Repo.delete_all(from p in AppPassword, where: p.did == ^user.did)

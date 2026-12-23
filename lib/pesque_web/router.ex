@@ -350,6 +350,12 @@ defmodule PesqueWeb.Router do
     get "/com.atproto.space.listRecords", SpaceController, :list_records
     get "/com.atproto.space.getBlob", SpaceController, :get_blob
     get "/com.atproto.space.listBlobs", SpaceController, :list_blobs
+    get "/com.atproto.space.getDelegationToken", SpaceController, :get_delegation_token
+    get "/com.atproto.space.listWriters", SpaceController, :list_writers
+    get "/com.atproto.space.getLatestCommit", SpaceController, :get_latest_commit
+    get "/com.atproto.space.getRepo", SpaceController, :get_repo
+    get "/com.atproto.space.exportSpaceMeta", SpaceController, :export_space_meta
+    get "/com.atproto.space.listRepoOps", SpaceController, :list_repo_ops
     get "/com.atproto.memberspace.listMembers", SpaceController, :list_members
   end
 
@@ -363,8 +369,19 @@ defmodule PesqueWeb.Router do
     post "/com.atproto.space.createRecord", SpaceController, :create_record
     post "/com.atproto.space.putRecord", SpaceController, :put_record
     post "/com.atproto.space.deleteRecord", SpaceController, :delete_record
+    post "/com.atproto.space.importRepo", SpaceController, :import_repo
+    post "/com.atproto.space.importSpaceMeta", SpaceController, :import_space_meta
     post "/com.atproto.space.applyWrites", SpaceController, :apply_writes
     post "/com.atproto.space.clearRecords", SpaceController, :clear_records
+    post "/com.atproto.space.authorizeSpaceSync", SpaceController, :authorize_space_sync
+    post "/com.atproto.space.notifyRepoUpdate", SpaceController, :notify_repo_update
+    post "/com.atproto.space.notifySpaceUpdate", SpaceController, :notify_space_update
+    post "/com.atproto.space.confirmRegistration", SpaceController, :confirm_registration
+
+    post "/com.atproto.space.notifyCredentialsRevoked",
+         SpaceController,
+         :notify_credentials_revoked
+
     post "/com.atproto.memberspace.putMembers", SpaceController, :put_members
     post "/com.atproto.memberspace.removeMembers", SpaceController, :remove_members
   end

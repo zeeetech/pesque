@@ -284,6 +284,73 @@ defmodule Pesque.Space.Store do
   end
 
   @doc """
+  Counts every space row that would be removed for an account deletion.
+  """
+  @spec account_deletion_summary(String.t()) :: map()
+  def account_deletion_summary(did) when is_binary(did) do
+    %{
+      owned_spaces: count_rows!("SELECT COUNT(*) FROM spaces WHERE space_did = ?1", did),
+      memberships: count_rows!("SELECT COUNT(*) FROM space_members WHERE member_did = ?1", did),
+      writer_entries:
+        count_rows!("SELECT COUNT(*) FROM space_writers WHERE writer_did = ?1", did),
+      records:
+        count_rows!(
+          "SELECT COUNT(*) FROM space_records WHERE space_did = ?1 OR writer_did = ?1",
+          did
+        ),
+      blobs:
+        count_rows!(
+          "SELECT COUNT(*) FROM space_record_blobs WHERE space_did = ?1 OR writer_did = ?1",
+          did
+        ),
+      sync_credentials:
+        count_rows!(
+          "SELECT COUNT(*) FROM space_sync_credentials WHERE space_did = ?1 OR peer_did = ?1",
+          did
+        ),
+      registrations:
+        count_rows!(
+          "SELECT COUNT(*) FROM space_sync_registrations WHERE space_did = ?1 OR syncer_did = ?1",
+          did
+        )
+    }
+  end
+
+  @doc """
+  Deletes every space row involving `did`.
+
+  Call this inside the same `:immediate` transaction as the rest of the account
+  purge; it deliberately does not open its own transaction.
+  """
+  @spec delete_account_space_data!(String.t()) :: :ok
+  def delete_account_space_data!(did) when is_binary(did) do
+    Repo.query!(
+      "DELETE FROM space_record_blobs WHERE space_did = ?1 OR writer_did = ?1",
+      [did]
+    )
+
+    Repo.query!("DELETE FROM space_ops WHERE space_did = ?1 OR writer_did = ?1", [did])
+    Repo.query!("DELETE FROM space_records WHERE space_did = ?1 OR writer_did = ?1", [did])
+    Repo.query!("DELETE FROM space_writers WHERE space_did = ?1 OR writer_did = ?1", [did])
+    Repo.query!("DELETE FROM space_members WHERE space_did = ?1 OR member_did = ?1", [did])
+
+    Repo.query!(
+      "DELETE FROM space_sync_credentials WHERE space_did = ?1 OR peer_did = ?1",
+      [did]
+    )
+
+    Repo.query!(
+      "DELETE FROM space_sync_registrations WHERE space_did = ?1 OR syncer_did = ?1",
+      [did]
+    )
+
+    Repo.query!("DELETE FROM space_revoked_credentials WHERE space_did = ?1", [did])
+    Repo.query!("DELETE FROM spaces WHERE space_did = ?1", [did])
+
+    :ok
+  end
+
+  @doc """
   Lists active spaces in deterministic URI order.
   """
   @spec list_spaces(keyword()) ::
@@ -946,6 +1013,133 @@ defmodule Pesque.Space.Store do
     {:ok, %{ops: ops, cursor: cursor}}
   end
 
+  @doc """
+  Lists a writer's current records ordered by collection and record key.
+
+  Pass `:since` to return only records whose revision is greater than the
+  given revision.
+  """
+  @spec list_writer_records(space_ref(), String.t(), keyword()) ::
+          {:ok, [map()]}
+  def list_writer_records(%Uri{} = ref, writer_did, opts \\ [])
+      when is_binary(writer_did) do
+    since = blank_to_nil(Keyword.get(opts, :since))
+
+    {where_since, params} =
+      if is_binary(since) do
+        {" AND rev > ?5", space_params(ref) ++ [writer_did, since]}
+      else
+        {"", space_params(ref) ++ [writer_did]}
+      end
+
+    %{rows: rows} =
+      Repo.query!(
+        """
+        SELECT collection, rkey, cid, value_cbor, rev
+        FROM space_records
+        WHERE space_did = ?1 AND space_type = ?2 AND skey = ?3 AND writer_did = ?4#{where_since}
+        ORDER BY collection ASC, rkey ASC
+        """,
+        params
+      )
+
+    {:ok,
+     Enum.map(rows, fn [collection, rkey, cid, value_cbor, rev] ->
+       %{
+         collection: collection,
+         rkey: rkey,
+         cid: cid,
+         value_cbor: value_cbor,
+         rev: rev
+       }
+     end)}
+  end
+
+  @doc """
+  Imports a set of records for one writer from a STAR archive.
+
+  The caller supplies DAG-CBOR record bytes, so this path never goes through
+  the public `records`/`record_blobs` tables. Policy collections are refused
+  unless the caller explicitly opts in.
+  """
+  @spec import_writer_records(space_ref(), String.t(), [map()], keyword()) ::
+          {:ok,
+           %{
+             rev: String.t(),
+             space_rev: String.t(),
+             commit_cid: String.t(),
+             imported_records: non_neg_integer()
+           }}
+          | {:error, term()}
+  def import_writer_records(%Uri{} = ref, writer_did, records, opts \\ [])
+      when is_binary(writer_did) and is_list(records) do
+    allow_policy_collections? = Keyword.get(opts, :allow_policy_collections, false) == true
+
+    Repo.transaction(fn ->
+      {prev_rev, lthash} = current_writer_state(ref, writer_did)
+      rev = import_rev(prev_rev, Keyword.get(opts, :rev))
+      now = now_iso()
+
+      lthash =
+        records
+        |> Enum.with_index()
+        |> Enum.reduce(lthash, fn {record, idx}, lthash ->
+          import_record(
+            ref,
+            writer_did,
+            record,
+            idx,
+            rev,
+            lthash,
+            now,
+            allow_policy_collections?
+          )
+        end)
+
+      commit = build_commit(writer_did, Uri.format_space(ref), rev, lthash)
+      space_rev = Tid.next_str(do_get_space_rev(ref))
+
+      upsert_writer!(
+        ref,
+        writer_did,
+        rev,
+        space_rev,
+        commit.commit_cid,
+        commit.commit_cbor,
+        lthash,
+        now
+      )
+
+      touch_space!(ref, space_rev, now)
+
+      %{
+        rev: rev,
+        space_rev: space_rev,
+        commit_cid: commit.commit_cid,
+        imported_records: length(records)
+      }
+    end)
+  end
+
+  @doc """
+  Lists the distinct blob CIDs referenced by one writer in a space.
+  """
+  @spec list_writer_blob_cids(space_ref(), String.t()) :: [String.t()]
+  def list_writer_blob_cids(%Uri{} = ref, writer_did) when is_binary(writer_did) do
+    %{rows: rows} =
+      Repo.query!(
+        """
+        SELECT DISTINCT cid
+        FROM space_record_blobs
+        WHERE space_did = ?1 AND space_type = ?2 AND skey = ?3 AND writer_did = ?4
+        ORDER BY cid ASC
+        """,
+        space_params(ref) ++ [writer_did]
+      )
+
+    Enum.map(rows, fn [cid] -> cid end)
+  end
+
   defp do_apply_writes(ref, writer_did, writes) do
     if length(writes) > @write_limit do
       Repo.rollback(:too_many_writes)
@@ -1303,6 +1497,151 @@ defmodule Pesque.Space.Store do
   defp validate_swap!(_swap_cid, _existing_cid),
     do: Repo.rollback(:bad_record_swap)
 
+  defp import_record(
+         ref,
+         writer_did,
+         record,
+         idx,
+         rev,
+         lthash,
+         now,
+         allow_policy_collections?
+       ) do
+    collection = import_field(record, [:collection, "collection"])
+    rkey = import_field(record, [:rkey, "rkey"])
+    value_cbor = import_field(record, [:value_cbor, "value_cbor", :cbor, "cbor"])
+    supplied_cid = import_field(record, [:cid, "cid"])
+
+    unless is_binary(collection) and is_binary(rkey) and is_binary(value_cbor) do
+      Repo.rollback(:invalid_archive)
+    end
+
+    if not allow_policy_collections? and Policy.policy_collection?(collection) do
+      Repo.rollback(:policy_record_forbidden)
+    end
+
+    cid = value_cbor |> CID.from_data() |> CID.to_string()
+
+    if is_binary(supplied_cid) and supplied_cid != cid do
+      Repo.rollback(:invalid_archive)
+    end
+
+    existing_cid = existing_cid(ref, writer_did, collection, rkey)
+
+    lthash =
+      if existing_cid == nil do
+        lthash
+      else
+        LtHash.remove_record(lthash, collection, rkey, existing_cid)
+      end
+
+    lthash = LtHash.add_record(lthash, collection, rkey, cid)
+    blob_cids = value_cbor |> Blob.refs_in_record() |> Enum.uniq()
+    action = if existing_cid == nil, do: "create", else: "update"
+
+    Repo.query!(
+      """
+      INSERT INTO space_records (
+        space_did, space_type, skey, writer_did, collection, rkey,
+        cid, value_cbor, rev, created_at
+      )
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+      ON CONFLICT (space_did, space_type, skey, writer_did, collection, rkey)
+      DO UPDATE SET
+        cid = excluded.cid,
+        value_cbor = excluded.value_cbor,
+        rev = excluded.rev,
+        created_at = excluded.created_at
+      """,
+      [
+        ref.space_did,
+        ref.space_type,
+        ref.skey,
+        writer_did,
+        collection,
+        rkey,
+        cid,
+        value_cbor,
+        rev,
+        now
+      ]
+    )
+
+    Repo.query!(
+      """
+      DELETE FROM space_record_blobs
+      WHERE space_did = ?1 AND space_type = ?2 AND skey = ?3
+        AND writer_did = ?4 AND collection = ?5 AND rkey = ?6
+      """,
+      [ref.space_did, ref.space_type, ref.skey, writer_did, collection, rkey]
+    )
+
+    Enum.each(blob_cids, fn blob_cid ->
+      Repo.query!(
+        """
+        INSERT INTO space_record_blobs (
+          space_did, space_type, skey, writer_did, collection, rkey, cid
+        )
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        """,
+        [ref.space_did, ref.space_type, ref.skey, writer_did, collection, rkey, blob_cid]
+      )
+    end)
+
+    insert_op!(
+      ref,
+      writer_did,
+      rev,
+      idx,
+      action,
+      collection,
+      rkey,
+      cid,
+      value_cbor,
+      now
+    )
+
+    lthash
+  end
+
+  defp import_field(record, keys) when is_map(record) do
+    Enum.find_value(keys, fn key ->
+      case Map.fetch(record, key) do
+        {:ok, value} -> {:value, value}
+        :error -> nil
+      end
+    end)
+    |> case do
+      {:value, value} -> value
+      nil -> nil
+    end
+  end
+
+  defp import_field(_record, _keys), do: nil
+
+  defp import_rev(prev_rev, requested) when is_binary(requested) do
+    with true <- Tid.valid?(requested),
+         {:ok, requested_value} <- Tid.decode(requested) do
+      case prev_rev do
+        nil ->
+          requested
+
+        prev when is_binary(prev) ->
+          case Tid.decode(prev) do
+            {:ok, prev_value} when requested_value > prev_value -> requested
+            _other -> Tid.next_str(prev_rev)
+          end
+
+        _other ->
+          requested
+      end
+    else
+      _other -> Tid.next_str(prev_rev)
+    end
+  end
+
+  defp import_rev(prev_rev, _requested), do: Tid.next_str(prev_rev)
+
   defp current_writer_state(ref, writer_did) do
     case Repo.query!(
            """
@@ -1523,6 +1862,11 @@ defmodule Pesque.Space.Store do
 
   defp space_params(ref), do: [ref.space_did, ref.space_type, ref.skey]
 
+  defp count_rows!(sql, did) do
+    %{rows: [[count]]} = Repo.query!(sql, [did])
+    count
+  end
+
   defp space_map_from_row([
          space_did,
          space_type,
@@ -1689,5 +2033,623 @@ defmodule Pesque.Space.Store do
   defp now_iso do
     DateTime.utc_now()
     |> DateTime.to_iso8601()
+  end
+
+  # ---------------------------------------------------------------------------
+  # Federated Sync: Credentials, Registrations, Remote Writers & Notifications
+  # ---------------------------------------------------------------------------
+
+  @doc """
+  Stores a sync credential (inbound or outbound) with its HPKE encapsulated key
+  and derived 32-byte MAC key.
+  """
+  @spec put_sync_credential(map()) :: {:ok, map()}
+  def put_sync_credential(
+        %{
+          id: id,
+          space: %Uri{} = ref,
+          peer_did: peer_did,
+          direction: direction,
+          hpke_enc: hpke_enc,
+          mac_key: mac_key
+        } = attrs
+      )
+      when is_binary(id) and is_binary(peer_did) and direction in ["inbound", "outbound"] and
+             is_binary(hpke_enc) and is_binary(mac_key) do
+    now = now_iso()
+    expires_at = Map.get(attrs, :expires_at)
+
+    Repo.query!(
+      """
+      INSERT INTO space_sync_credentials (
+        id, space_did, space_type, skey, peer_did, direction,
+        hpke_enc, mac_key, expires_at, revoked_at, created_at
+      )
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10)
+      ON CONFLICT(id) DO UPDATE SET
+        hpke_enc = excluded.hpke_enc,
+        mac_key = excluded.mac_key,
+        expires_at = excluded.expires_at,
+        revoked_at = NULL
+      """,
+      [
+        id,
+        ref.space_did,
+        ref.space_type,
+        ref.skey,
+        peer_did,
+        direction,
+        hpke_enc,
+        mac_key,
+        expires_at,
+        now
+      ]
+    )
+
+    {:ok,
+     %{
+       id: id,
+       space_did: ref.space_did,
+       space_type: ref.space_type,
+       skey: ref.skey,
+       peer_did: peer_did,
+       direction: direction,
+       hpke_enc: hpke_enc,
+       mac_key: mac_key,
+       expires_at: expires_at,
+       revoked_at: nil,
+       created_at: now
+     }}
+  end
+
+  @doc """
+  Fetches a sync credential by id.
+  """
+  @spec get_sync_credential(String.t()) :: {:ok, map()} | {:error, :not_found}
+  def get_sync_credential(id) when is_binary(id) do
+    case Repo.query!(
+           """
+           SELECT id, space_did, space_type, skey, peer_did, direction,
+                  hpke_enc, mac_key, expires_at, revoked_at, created_at
+           FROM space_sync_credentials
+           WHERE id = ?1
+           LIMIT 1
+           """,
+           [id]
+         ) do
+      %{rows: [row]} -> {:ok, credential_map(row)}
+      %{rows: []} -> {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Lists active (non-revoked) sync credentials for a space, optionally filtered by
+  `:peer_did` and/or `:direction`.
+  """
+  @spec list_sync_credentials(space_ref(), keyword()) :: [map()]
+  def list_sync_credentials(%Uri{} = ref, opts \\ []) do
+    peer_did = Keyword.get(opts, :peer_did)
+    direction = Keyword.get(opts, :direction)
+    include_revoked = Keyword.get(opts, :include_revoked, false)
+
+    {clauses, params} =
+      {["space_did = ?1", "space_type = ?2", "skey = ?3"], space_params(ref)}
+      |> maybe_clause(not include_revoked, "revoked_at IS NULL")
+      |> maybe_param_clause(peer_did, "peer_did = ?")
+      |> maybe_param_clause(direction, "direction = ?")
+
+    sql = """
+    SELECT id, space_did, space_type, skey, peer_did, direction,
+           hpke_enc, mac_key, expires_at, revoked_at, created_at
+    FROM space_sync_credentials
+    WHERE #{Enum.join(clauses, " AND ")}
+    ORDER BY created_at DESC, id DESC
+    """
+
+    Repo.query!(sql, params).rows
+    |> Enum.map(&credential_map/1)
+  end
+
+  @doc """
+  Revokes a single sync credential by id and records its jti in the revocation list.
+  """
+  @spec revoke_sync_credential(space_ref(), String.t()) :: :ok
+  def revoke_sync_credential(%Uri{} = ref, id) when is_binary(id) do
+    now = now_iso()
+
+    Repo.query!(
+      """
+      UPDATE space_sync_credentials
+      SET revoked_at = ?4
+      WHERE space_did = ?1 AND space_type = ?2 AND skey = ?3 AND id = ?5 AND revoked_at IS NULL
+      """,
+      space_params(ref) ++ [now, id]
+    )
+
+    record_revoked_credential(ref, id, nil)
+  end
+
+  @doc """
+  Revokes all active sync credentials for a peer in a space and returns their ids.
+  """
+  @spec revoke_peer_credentials(space_ref(), String.t()) :: [String.t()]
+  def revoke_peer_credentials(%Uri{} = ref, peer_did) when is_binary(peer_did) do
+    now = now_iso()
+
+    rows =
+      Repo.query!(
+        """
+        SELECT id, expires_at
+        FROM space_sync_credentials
+        WHERE space_did = ?1 AND space_type = ?2 AND skey = ?3
+          AND peer_did = ?4 AND revoked_at IS NULL
+        """,
+        space_params(ref) ++ [peer_did]
+      ).rows
+
+    Repo.query!(
+      """
+      UPDATE space_sync_credentials
+      SET revoked_at = ?5
+      WHERE space_did = ?1 AND space_type = ?2 AND skey = ?3
+        AND peer_did = ?4 AND revoked_at IS NULL
+      """,
+      space_params(ref) ++ [peer_did, now]
+    )
+
+    Enum.map(rows, fn [id, expires_at] ->
+      record_revoked_credential(ref, id, expires_at)
+      id
+    end)
+  end
+
+  @doc """
+  Records a credential jti as revoked (idempotent).
+  """
+  @spec record_revoked_credential(space_ref(), String.t(), String.t() | nil) :: :ok
+  def record_revoked_credential(%Uri{} = ref, jti, expires_at \\ nil) when is_binary(jti) do
+    now = now_iso()
+
+    Repo.query!(
+      """
+      INSERT INTO space_revoked_credentials (jti, space_did, space_type, skey, revoked_at, expires_at)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+      ON CONFLICT(jti) DO NOTHING
+      """,
+      [jti, ref.space_did, ref.space_type, ref.skey, now, expires_at]
+    )
+
+    :ok
+  end
+
+  @doc """
+  Returns true if the credential `jti` has been revoked.
+  """
+  @spec credential_revoked?(String.t()) :: boolean()
+  def credential_revoked?(jti) when is_binary(jti) do
+    case Repo.query!(
+           """
+           SELECT 1 FROM space_revoked_credentials WHERE jti = ?1
+           UNION ALL
+           SELECT 1 FROM space_sync_credentials WHERE id = ?1 AND revoked_at IS NOT NULL
+           LIMIT 1
+           """,
+           [jti]
+         ) do
+      %{rows: [[1]]} -> true
+      _other -> false
+    end
+  end
+
+  def credential_revoked?(_jti), do: false
+
+  @doc """
+  Creates or updates a syncer registration for a space.
+  """
+  @spec upsert_registration(space_ref(), String.t(), String.t()) :: {:ok, map()}
+  def upsert_registration(%Uri{} = ref, syncer_did, notify_endpoint)
+      when is_binary(syncer_did) and is_binary(notify_endpoint) do
+    now = now_iso()
+
+    Repo.query!(
+      """
+      INSERT INTO space_sync_registrations (
+        space_did, space_type, skey, syncer_did, notify_endpoint,
+        confirmed_at, last_space_rev, created_at, updated_at
+      )
+      VALUES (?1, ?2, ?3, ?4, ?5, NULL, NULL, ?6, ?6)
+      ON CONFLICT(space_did, space_type, skey, syncer_did) DO UPDATE SET
+        notify_endpoint = excluded.notify_endpoint,
+        updated_at = excluded.updated_at
+      """,
+      space_params(ref) ++ [syncer_did, notify_endpoint, now]
+    )
+
+    get_registration(ref, syncer_did)
+  end
+
+  @doc """
+  Marks a syncer registration as confirmed.
+  """
+  @spec confirm_registration(space_ref(), String.t()) :: {:ok, map()} | {:error, :not_found}
+  def confirm_registration(%Uri{} = ref, syncer_did) when is_binary(syncer_did) do
+    now = now_iso()
+
+    case get_registration(ref, syncer_did) do
+      {:ok, _reg} ->
+        Repo.query!(
+          """
+          UPDATE space_sync_registrations
+          SET confirmed_at = COALESCE(confirmed_at, ?5), updated_at = ?5
+          WHERE space_did = ?1 AND space_type = ?2 AND skey = ?3 AND syncer_did = ?4
+          """,
+          space_params(ref) ++ [syncer_did, now]
+        )
+
+        get_registration(ref, syncer_did)
+
+      {:error, :not_found} ->
+        {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Fetches a single syncer registration.
+  """
+  @spec get_registration(space_ref(), String.t()) :: {:ok, map()} | {:error, :not_found}
+  def get_registration(%Uri{} = ref, syncer_did) when is_binary(syncer_did) do
+    case Repo.query!(
+           """
+           SELECT space_did, space_type, skey, syncer_did, notify_endpoint,
+                  confirmed_at, last_space_rev, created_at, updated_at
+           FROM space_sync_registrations
+           WHERE space_did = ?1 AND space_type = ?2 AND skey = ?3 AND syncer_did = ?4
+           LIMIT 1
+           """,
+           space_params(ref) ++ [syncer_did]
+         ) do
+      %{rows: [row]} -> {:ok, registration_map(row)}
+      %{rows: []} -> {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Records the last acknowledged space revision for a syncer registration.
+  """
+  @spec update_registration_space_rev(space_ref(), String.t(), String.t()) :: :ok
+  def update_registration_space_rev(%Uri{} = ref, syncer_did, space_rev)
+      when is_binary(syncer_did) and is_binary(space_rev) do
+    now = now_iso()
+
+    Repo.query!(
+      """
+      UPDATE space_sync_registrations
+      SET last_space_rev = ?5, updated_at = ?6
+      WHERE space_did = ?1 AND space_type = ?2 AND skey = ?3 AND syncer_did = ?4
+      """,
+      space_params(ref) ++ [syncer_did, space_rev, now]
+    )
+
+    :ok
+  end
+
+  def update_registration_space_rev(%Uri{} = _ref, _syncer_did, _space_rev), do: :ok
+
+  @doc """
+  Lists syncer registrations for a space. Pass `confirmed_only: true` to restrict
+  to confirmed registrations.
+  """
+  @spec list_registrations(space_ref(), keyword()) :: [map()]
+  def list_registrations(%Uri{} = ref, opts \\ []) do
+    confirmed_only = Keyword.get(opts, :confirmed_only, false)
+
+    where_extra = if confirmed_only, do: " AND confirmed_at IS NOT NULL", else: ""
+
+    Repo.query!(
+      """
+      SELECT space_did, space_type, skey, syncer_did, notify_endpoint,
+             confirmed_at, last_space_rev, created_at, updated_at
+      FROM space_sync_registrations
+      WHERE space_did = ?1 AND space_type = ?2 AND skey = ?3#{where_extra}
+      ORDER BY syncer_did ASC
+      """,
+      space_params(ref)
+    ).rows
+    |> Enum.map(&registration_map/1)
+  end
+
+  @doc """
+  Deletes a syncer registration for a space.
+  """
+  @spec delete_registration(space_ref(), String.t()) :: :ok
+  def delete_registration(%Uri{} = ref, syncer_did) when is_binary(syncer_did) do
+    Repo.query!(
+      """
+      DELETE FROM space_sync_registrations
+      WHERE space_did = ?1 AND space_type = ?2 AND skey = ?3 AND syncer_did = ?4
+      """,
+      space_params(ref) ++ [syncer_did]
+    )
+
+    :ok
+  end
+
+  @doc """
+  Updates a remote writer's latest observed commit head in `space_writers` and
+  advances `spaces.space_rev`. Rejects malformed or far-future TID revisions
+  (`:future_rev`) and ignores older/duplicate revisions idempotently.
+  """
+  @spec upsert_remote_writer(space_ref(), String.t(), String.t(), String.t(), binary() | nil) ::
+          {:ok, %{writer: map(), space_rev: String.t(), updated: boolean()}} | {:error, term()}
+  def upsert_remote_writer(%Uri{} = ref, writer_did, rev, commit_cid, commit_cbor \\ nil)
+      when is_binary(writer_did) and is_binary(rev) and is_binary(commit_cid) do
+    with :ok <- validate_remote_rev(rev) do
+      Repo.transaction(fn ->
+        now = now_iso()
+        current_space_rev = do_get_space_rev(ref)
+
+        case get_writer(ref, writer_did) do
+          %{rev: existing_rev} = existing when is_binary(existing_rev) and rev <= existing_rev ->
+            %{writer: existing, space_rev: current_space_rev || rev, updated: false}
+
+          _other ->
+            next_space_rev = next_monotonic_rev(current_space_rev)
+
+            cbor_bytes =
+              commit_cbor ||
+                CBOR.encode(%{"cid" => commit_cid, "rev" => rev, "did" => writer_did})
+
+            empty_lthash = LtHash.empty()
+
+            Repo.query!(
+              """
+              INSERT INTO space_writers (
+                space_did, space_type, skey, writer_did, rev, space_rev,
+                commit_cid, commit_cbor, lthash, removed_at, updated_at
+              )
+              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10)
+              ON CONFLICT(space_did, space_type, skey, writer_did) DO UPDATE SET
+                rev = excluded.rev,
+                space_rev = excluded.space_rev,
+                commit_cid = excluded.commit_cid,
+                commit_cbor = excluded.commit_cbor,
+                removed_at = NULL,
+                updated_at = excluded.updated_at
+              """,
+              space_params(ref) ++
+                [writer_did, rev, next_space_rev, commit_cid, cbor_bytes, empty_lthash, now]
+            )
+
+            Repo.query!(
+              """
+              UPDATE spaces
+              SET space_rev = ?4, updated_at = ?5
+              WHERE space_did = ?1 AND space_type = ?2 AND skey = ?3
+              """,
+              space_params(ref) ++ [next_space_rev, now]
+            )
+
+            writer = get_writer(ref, writer_did)
+            %{writer: writer, space_rev: next_space_rev, updated: true}
+        end
+      end)
+    end
+  end
+
+  @doc """
+  Enqueues an outbound notification in `space_notifications`.
+  """
+  @spec enqueue_notification(String.t(), String.t(), map(), keyword()) :: {:ok, map()}
+  def enqueue_notification(target_pds, endpoint, payload, opts \\ [])
+      when is_binary(target_pds) and is_binary(endpoint) and is_map(payload) do
+    now = now_iso()
+    next_at = Keyword.get(opts, :next_at, now)
+    payload_json = JSON.encode!(payload)
+
+    Repo.query!(
+      """
+      INSERT INTO space_notifications (
+        target_pds, endpoint, payload_json, attempts, next_at, last_error, created_at
+      )
+      VALUES (?1, ?2, ?3, 0, ?4, NULL, ?5)
+      """,
+      [target_pds, endpoint, payload_json, next_at, now]
+    )
+
+    %{rows: [[id]]} = Repo.query!("SELECT last_insert_rowid()", [])
+
+    {:ok,
+     %{
+       id: id,
+       target_pds: target_pds,
+       endpoint: endpoint,
+       payload: payload,
+       payload_json: payload_json,
+       attempts: 0,
+       next_at: next_at,
+       last_error: nil,
+       created_at: now
+     }}
+  end
+
+  @doc """
+  Fetches due notifications whose `next_at <= now_iso`.
+  """
+  @spec due_notifications(String.t() | nil, pos_integer()) :: [map()]
+  def due_notifications(as_of \\ nil, limit \\ 50) do
+    cutoff = as_of || now_iso()
+    clamped = clamp_limit(limit, 50, 200)
+
+    Repo.query!(
+      """
+      SELECT id, target_pds, endpoint, payload_json, attempts, next_at, last_error, created_at
+      FROM space_notifications
+      WHERE next_at <= ?1
+      ORDER BY next_at ASC, id ASC
+      LIMIT ?2
+      """,
+      [cutoff, clamped]
+    ).rows
+    |> Enum.map(&notification_map/1)
+  end
+
+  @doc """
+  Deletes a delivered notification row by id.
+  """
+  @spec mark_notification_delivered(integer()) :: :ok
+  def mark_notification_delivered(id) when is_integer(id) do
+    delete_notification(id)
+  end
+
+  @doc """
+  Deletes a notification row by id.
+  """
+  @spec delete_notification(integer()) :: :ok
+  def delete_notification(id) when is_integer(id) do
+    Repo.query!("DELETE FROM space_notifications WHERE id = ?1", [id])
+    :ok
+  end
+
+  @doc """
+  Updates a notification row with incremented attempt count, next retry timestamp,
+  and last error reason.
+  """
+  @spec reschedule_notification(integer(), non_neg_integer(), String.t(), String.t() | nil) :: :ok
+  def reschedule_notification(id, attempts, next_at, last_error)
+      when is_integer(id) and is_integer(attempts) and is_binary(next_at) do
+    Repo.query!(
+      """
+      UPDATE space_notifications
+      SET attempts = ?2, next_at = ?3, last_error = ?4
+      WHERE id = ?1
+      """,
+      [id, attempts, next_at, last_error]
+    )
+
+    :ok
+  end
+
+  @doc """
+  Purges notifications older than the given ISO8601 cutoff timestamp for an endpoint
+  (or all endpoints if `endpoint` is nil).
+  """
+  @spec purge_expired_notifications(String.t(), String.t() | nil) :: non_neg_integer()
+  def purge_expired_notifications(cutoff_iso, endpoint \\ nil) when is_binary(cutoff_iso) do
+    result =
+      if is_binary(endpoint) do
+        Repo.query!(
+          "DELETE FROM space_notifications WHERE endpoint = ?1 AND created_at < ?2",
+          [endpoint, cutoff_iso]
+        )
+      else
+        Repo.query!(
+          "DELETE FROM space_notifications WHERE created_at < ?1",
+          [cutoff_iso]
+        )
+      end
+
+    result.num_rows
+  end
+
+  defp validate_remote_rev(rev) do
+    case Tid.timestamp_us(rev) do
+      {:ok, ts_us} ->
+        if ts_us > System.system_time(:microsecond) + 300_000_000 do
+          {:error, :future_rev}
+        else
+          :ok
+        end
+
+      :error ->
+        {:error, :invalid_request}
+    end
+  end
+
+  defp next_monotonic_rev(nil), do: Tid.next_str()
+  defp next_monotonic_rev(current) when is_binary(current), do: Tid.next_str(current)
+
+  defp maybe_clause({clauses, params}, true, clause), do: {clauses ++ [clause], params}
+  defp maybe_clause(acc, false, _clause), do: acc
+
+  defp maybe_param_clause({clauses, params}, nil, _template), do: {clauses, params}
+
+  defp maybe_param_clause({clauses, params}, value, template) do
+    idx = length(params) + 1
+    {clauses ++ [template <> Integer.to_string(idx)], params ++ [value]}
+  end
+
+  defp credential_map([
+         id,
+         space_did,
+         space_type,
+         skey,
+         peer_did,
+         direction,
+         hpke_enc,
+         mac_key,
+         expires_at,
+         revoked_at,
+         created_at
+       ]) do
+    %{
+      id: id,
+      space_did: space_did,
+      space_type: space_type,
+      skey: skey,
+      peer_did: peer_did,
+      direction: direction,
+      hpke_enc: hpke_enc,
+      mac_key: mac_key,
+      expires_at: expires_at,
+      revoked_at: revoked_at,
+      created_at: created_at
+    }
+  end
+
+  defp registration_map([
+         space_did,
+         space_type,
+         skey,
+         syncer_did,
+         notify_endpoint,
+         confirmed_at,
+         last_space_rev,
+         created_at,
+         updated_at
+       ]) do
+    %{
+      space_did: space_did,
+      space_type: space_type,
+      skey: skey,
+      syncer_did: syncer_did,
+      notify_endpoint: notify_endpoint,
+      confirmed_at: confirmed_at,
+      last_space_rev: last_space_rev,
+      created_at: created_at,
+      updated_at: updated_at
+    }
+  end
+
+  defp notification_map([
+         id,
+         target_pds,
+         endpoint,
+         payload_json,
+         attempts,
+         next_at,
+         last_error,
+         created_at
+       ]) do
+    %{
+      id: id,
+      target_pds: target_pds,
+      endpoint: endpoint,
+      payload_json: payload_json,
+      payload: JSON.decode!(payload_json),
+      attempts: attempts,
+      next_at: next_at,
+      last_error: last_error,
+      created_at: created_at
+    }
   end
 end

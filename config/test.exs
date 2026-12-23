@@ -53,6 +53,7 @@ config :pesque, argon2_opts: [t_cost: 1, m_cost: 8]
 
 config :pesque,
   plc_client: Pesque.Plc.LocalDirectory,
-  did_resolver_directory: Pesque.Plc.LocalDirectory
+  did_resolver_directory: Pesque.Plc.LocalDirectory,
+  space_notifier: false
 
 config :phoenix, :plug_init_mode, :runtime

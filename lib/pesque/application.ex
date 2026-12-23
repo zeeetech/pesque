@@ -43,7 +43,7 @@ defmodule Pesque.Application do
       if operator_boot? do
         children ++ endpoint()
       else
-        children ++ [Pesque.EventReaper] ++ control_server() ++ endpoint()
+        children ++ [Pesque.EventReaper] ++ space_notifier() ++ control_server() ++ endpoint()
       end
 
     with {:ok, pid} <-
@@ -72,6 +72,12 @@ defmodule Pesque.Application do
   # endpoint it never answers a request on.
   defp endpoint do
     if Application.get_env(:pesque, :serve, true), do: [PesqueWeb.Endpoint], else: []
+  end
+
+  defp space_notifier do
+    if Application.get_env(:pesque, :space_notifier, true),
+      do: [Pesque.Space.Notifier],
+      else: []
   end
 
   defp control_server do

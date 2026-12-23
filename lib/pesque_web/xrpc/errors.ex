@@ -425,6 +425,24 @@ defmodule PesqueWeb.Xrpc.Errors do
 
   def to_xrpc({:invalid_request, msg}), do: {400, "InvalidRequest", msg}
 
+  def to_xrpc(:credential_revoked),
+    do: {401, "CredentialRevoked", "Space sync credential has been revoked"}
+
+  def to_xrpc(:jwt_replayed),
+    do: {401, "InvalidToken", "JWT has already been used"}
+
+  def to_xrpc(:bad_jwt_iss),
+    do: {401, "InvalidToken", "JWT issuer does not match expected identity"}
+
+  def to_xrpc(:bad_jwt_audience),
+    do: {401, "InvalidToken", "JWT audience does not match this server"}
+
+  def to_xrpc(:bad_space_signature),
+    do: {401, "InvalidToken", "HTTP message signature verification failed"}
+
+  def to_xrpc(:invalid_archive),
+    do: {400, "InvalidRequest", "Space archive could not be parsed or validated"}
+
   # The WWW-Authenticate header RFC 9449 and the atproto profile require on a
   # refused request. It is what a client reads to tell the three failures
   # apart, so it is decided here next to the status rather than in the plug
@@ -439,6 +457,17 @@ defmodule PesqueWeb.Xrpc.Errors do
       do: ~s(DPoP error="invalid_token")
 
   def to_challenge(:bad_space_audience), do: ~s(DPoP error="invalid_token")
+
+  def to_challenge(reason)
+      when reason in [
+             :invalid_credential,
+             :credential_revoked,
+             :bad_space_signature,
+             :jwt_replayed,
+             :bad_jwt_iss,
+             :bad_jwt_audience
+           ],
+      do: ~s(Atproto-Space-Credential error="invalid_token")
 
   def to_challenge(:use_dpop_nonce),
     do:

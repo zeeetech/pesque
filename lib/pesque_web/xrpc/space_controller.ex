@@ -2,10 +2,58 @@ defmodule PesqueWeb.Xrpc.SpaceController do
   use Phoenix.Controller, formats: [:json]
 
   alias Pesque.Space
+  alias Pesque.Space.Mac
   alias PesqueWeb.Xrpc
   alias PesqueWeb.Xrpc.Errors
 
-  plug PesqueWeb.Plugs.Auth, require: :space_oauth
+  plug PesqueWeb.Plugs.SpaceAuth,
+       [mode: :oauth_only]
+       when action in [
+              :create_space,
+              :get_space,
+              :update_space,
+              :delete_space,
+              :list_spaces,
+              :remove_writer,
+              :create_record,
+              :put_record,
+              :delete_record,
+              :apply_writes,
+              :clear_records,
+              :put_members,
+              :remove_members,
+              :list_members,
+              :get_delegation_token,
+              :import_repo,
+              :export_space_meta,
+              :import_space_meta
+            ]
+
+  plug PesqueWeb.Plugs.SpaceAuth,
+       [mode: :oauth_or_credential]
+       when action in [
+              :get_record,
+              :list_records,
+              :get_blob,
+              :list_blobs,
+              :list_writers,
+              :get_latest_commit,
+              :get_repo,
+              :list_repo_ops
+            ]
+
+  plug PesqueWeb.Plugs.SpaceAuth,
+       [mode: :federated_or_oauth, allow_body_delegation: true]
+       when action in [:authorize_space_sync]
+
+  plug PesqueWeb.Plugs.SpaceAuth,
+       [mode: :federated_or_oauth]
+       when action in [
+              :notify_repo_update,
+              :notify_space_update,
+              :confirm_registration,
+              :notify_credentials_revoked
+            ]
 
   plug PesqueWeb.Plugs.RateLimit,
        [bucket: :write, limit: 600, window: 300_000, scope: :account]
@@ -20,7 +68,9 @@ defmodule PesqueWeb.Xrpc.SpaceController do
               :apply_writes,
               :clear_records,
               :put_members,
-              :remove_members
+              :remove_members,
+              :import_repo,
+              :import_space_meta
             ]
 
   def create_space(conn, params) do
@@ -239,7 +289,7 @@ defmodule PesqueWeb.Xrpc.SpaceController do
       }
 
       case Space.get_record(actor(conn), attrs) do
-        {:ok, result} -> json(conn, encode(result))
+        {:ok, result} -> record_json(conn, result)
         {:error, reason} -> space_error(conn, reason)
       end
     else
@@ -364,29 +414,282 @@ defmodule PesqueWeb.Xrpc.SpaceController do
     end
   end
 
+  def get_delegation_token(conn, params) do
+    with {:ok, space} <- required(params, "space"),
+         {:ok, aud} <- required(params, "aud"),
+         {:ok, ttl} <- optional_integer(params, "ttl") do
+      attrs = %{
+        space: space,
+        aud: aud,
+        ttl: ttl,
+        role: optional_string(params, "role"),
+        scope: optional_string(params, "scope")
+      }
+
+      case Space.get_delegation_token(actor(conn), attrs) do
+        {:ok, result} -> json(conn, encode(result))
+        {:error, reason} -> space_error(conn, reason)
+      end
+    else
+      :error -> invalid_request(conn, "space and aud are required, and ttl must be an integer")
+    end
+  end
+
+  def authorize_space_sync(conn, params) do
+    with {:ok, space} <- required(params, "space"),
+         {:ok, ttl} <- optional_integer(params, "ttl") do
+      attrs = %{
+        space: space,
+        syncer: optional_any(params, ["syncer", "peer", "peerDid"]),
+        delegation_token: optional_string(params, "delegationToken"),
+        cnf_kid: optional_any(params, ["cnfKid", "key", "publicKey"]),
+        notify_endpoint: optional_string(params, "notifyEndpoint"),
+        ttl: ttl
+      }
+
+      case Space.authorize_space_sync(actor(conn), attrs) do
+        {:ok, result} -> json(conn, encode(result))
+        {:error, reason} -> space_error(conn, reason)
+      end
+    else
+      :error -> invalid_request(conn, "space is required and ttl must be an integer")
+    end
+  end
+
+  def list_writers(conn, params) do
+    with {:ok, space} <- required(params, "space"),
+         {:ok, limit} <- limit_param(params) do
+      attrs = %{space: space, cursor: optional_string(params, "cursor"), limit: limit}
+
+      case Space.list_writers(actor(conn), attrs) do
+        {:ok, result} -> json(conn, encode(result))
+        {:error, reason} -> space_error(conn, reason)
+      end
+    else
+      :error -> invalid_request(conn, "space is required and limit must be between 1 and 100")
+    end
+  end
+
+  def get_latest_commit(conn, params) do
+    with {:ok, space} <- required(params, "space"),
+         {:ok, repo} <- required(params, "repo") do
+      attrs = %{space: space, repo: repo}
+
+      case Space.get_latest_commit(actor(conn), attrs,
+             accept_signature: accept_signature_header(conn)
+           ) do
+        {:ok, result, mac_headers} ->
+          conn
+          |> put_mac_headers(mac_headers)
+          |> json(encode(result))
+
+        {:error, reason} ->
+          space_error(conn, reason)
+      end
+    else
+      :error -> invalid_request(conn, "space and repo are required")
+    end
+  end
+
+  def get_repo(conn, params) do
+    with {:ok, space} <- required(params, "space"),
+         {:ok, repo} <- required(params, "repo") do
+      attrs = %{space: space, repo: repo, since: optional_string(params, "since")}
+
+      if star_requested?(conn, params) do
+        case Space.export_repo_star(actor(conn), attrs,
+               accept_signature: accept_signature_header(conn)
+             ) do
+          {:ok, result, mac_headers} ->
+            conn
+            |> put_mac_headers(mac_headers)
+            |> put_resp_header("content-type", "application/vnd.dasl.star")
+            |> send_resp(200, field(result, :star))
+
+          {:error, reason} ->
+            space_error(conn, reason)
+        end
+      else
+        case Space.get_repo(actor(conn), attrs, accept_signature: accept_signature_header(conn)) do
+          {:ok, result, mac_headers} ->
+            conn
+            |> put_mac_headers(mac_headers)
+            |> put_resp_header("content-type", "application/vnd.ipld.car")
+            |> send_resp(200, field(result, :car))
+
+          {:error, reason} ->
+            space_error(conn, reason)
+        end
+      end
+    else
+      :error -> invalid_request(conn, "space and repo are required")
+    end
+  end
+
+  def import_repo(conn, params) do
+    with {:ok, body, conn} <- read_import_body(conn) do
+      case Space.import_repo(actor(conn), body, space: optional_string(params, "space")) do
+        {:ok, result} -> json(conn, encode(result))
+        {:error, reason} -> space_error(conn, reason)
+      end
+    else
+      {:error, status, name, message} -> Xrpc.error(conn, status, name, message)
+    end
+  end
+
+  def export_space_meta(conn, params) do
+    with {:ok, space} <- required(params, "space") do
+      case Space.export_space_meta(actor(conn), %{space: space}) do
+        {:ok, result} ->
+          conn
+          |> put_resp_header("content-type", "application/vnd.dasl.star")
+          |> send_resp(200, field(result, :star))
+
+        {:error, reason} ->
+          space_error(conn, reason)
+      end
+    else
+      :error -> invalid_request(conn, "space is required")
+    end
+  end
+
+  def import_space_meta(conn, params) do
+    with {:ok, body, conn} <- read_import_body(conn) do
+      case Space.import_space_meta(actor(conn), body, space: optional_string(params, "space")) do
+        {:ok, result} -> json(conn, encode(result))
+        {:error, reason} -> space_error(conn, reason)
+      end
+    else
+      {:error, status, name, message} -> Xrpc.error(conn, status, name, message)
+    end
+  end
+
+  def list_repo_ops(conn, params) do
+    with {:ok, space} <- required(params, "space"),
+         {:ok, repo} <- required(params, "repo"),
+         {:ok, limit} <- limit_param(params) do
+      attrs = %{
+        space: space,
+        repo: repo,
+        since: optional_string(params, "since"),
+        cursor: optional_string(params, "cursor"),
+        limit: limit
+      }
+
+      case Space.list_repo_ops(actor(conn), attrs) do
+        {:ok, result} -> json(conn, encode(result))
+        {:error, reason} -> space_error(conn, reason)
+      end
+    else
+      :error -> invalid_request(conn, "space and repo are required")
+    end
+  end
+
+  def notify_repo_update(conn, params) do
+    with {:ok, space} <- required(params, "space"),
+         {:ok, repo} <- required(params, "repo"),
+         {:ok, rev} <- required(params, "rev"),
+         {:ok, commit_cid} <- required(params, "commitCid") do
+      attrs = %{
+        space: space,
+        repo: repo,
+        rev: rev,
+        commit_cid: commit_cid,
+        commit_cbor: optional_string(params, "commitCbor")
+      }
+
+      case Space.notify_repo_update(actor(conn), attrs) do
+        {:ok, result} -> json(conn, encode(result))
+        {:error, reason} -> space_error(conn, reason)
+      end
+    else
+      :error -> invalid_request(conn, "space, repo, rev and commitCid are required")
+    end
+  end
+
+  def notify_space_update(conn, params) do
+    with {:ok, space} <- required(params, "space") do
+      attrs = %{
+        space: space,
+        space_rev: optional_string(params, "spaceRev"),
+        syncer: optional_string(params, "syncer")
+      }
+
+      case Space.notify_space_update(actor(conn), attrs) do
+        {:ok, result} -> json(conn, encode(result))
+        {:error, reason} -> space_error(conn, reason)
+      end
+    else
+      :error -> invalid_request(conn, "space is required")
+    end
+  end
+
+  def confirm_registration(conn, params) do
+    with {:ok, space} <- required(params, "space") do
+      attrs = %{space: space, syncer: optional_string(params, "syncer")}
+
+      case Space.confirm_registration(actor(conn), attrs) do
+        {:ok, result} -> json(conn, encode(result))
+        {:error, reason} -> space_error(conn, reason)
+      end
+    else
+      :error -> invalid_request(conn, "space is required")
+    end
+  end
+
+  def notify_credentials_revoked(conn, params) do
+    with {:ok, space} <- required(params, "space") do
+      attrs = %{
+        space: space,
+        jti: optional_string(params, "jti"),
+        jtis: optional_list(params, "jtis"),
+        peer: optional_any(params, ["peer", "peerDid"]),
+        revoke_registration: optional_boolean(params, "revokeRegistration")
+      }
+
+      case Space.notify_credentials_revoked(actor(conn), attrs) do
+        {:ok, result} -> json(conn, encode(result))
+        {:error, reason} -> space_error(conn, reason)
+      end
+    else
+      :error -> invalid_request(conn, "space is required")
+    end
+  end
+
   defp actor(conn) do
-    %{
-      did: conn.assigns.did,
-      grants: conn.assigns.grants,
-      client_id: conn.assigns.client_id,
-      auth_kind: conn.assigns.auth_kind
-    }
+    did = Map.get(conn.assigns, :did)
+    auth_kind = Map.get(conn.assigns, :auth_kind)
+
+    if is_nil(did) and is_nil(auth_kind) do
+      nil
+    else
+      %{
+        did: did,
+        grants: Map.get(conn.assigns, :grants),
+        client_id: Map.get(conn.assigns, :client_id),
+        auth_kind: auth_kind,
+        delegation: Map.get(conn.assigns, :space_delegation),
+        credential: Map.get(conn.assigns, :space_credential)
+      }
+    end
   end
 
   defp space_error(conn, reason) do
-    conn =
-      case reason do
-        {:insufficient_scope, _} ->
-          put_resp_header(conn, "www-authenticate", Errors.to_challenge(reason))
+    case challenge(reason) do
+      nil ->
+        Xrpc.error(conn, reason)
 
-        :bad_space_audience ->
-          put_resp_header(conn, "www-authenticate", Errors.to_challenge(reason))
+      challenge ->
+        conn
+        |> put_resp_header("www-authenticate", challenge)
+        |> Xrpc.error(reason)
+    end
+  end
 
-        _ ->
-          conn
-      end
-
-    Xrpc.error(conn, reason)
+  defp challenge(reason) do
+    Errors.to_challenge(reason)
+  rescue
+    FunctionClauseError -> nil
   end
 
   defp invalid_request(conn, message) do
@@ -414,6 +717,72 @@ defmodule PesqueWeb.Xrpc.SpaceController do
       Map.get(result, "validationStatus") ||
       Map.get(result, :validationStatus)
   end
+
+  defp record_json(conn, result) do
+    case accept_signature_header(conn) do
+      nil ->
+        json(conn, encode(result))
+
+      header ->
+        record = %{
+          uri: field(result, :uri),
+          cid: field(result, :cid),
+          rev: field(result, :rev)
+        }
+
+        with {:ok, parsed} <- Mac.parse_accept_signature(header),
+             {:ok, mac_headers} <- Mac.sign_record_headers(record, parsed) do
+          conn
+          |> put_mac_headers(mac_headers)
+          |> json(encode(result))
+        else
+          {:error, _reason} -> space_error(conn, :invalid_space_mac)
+        end
+    end
+  end
+
+  defp accept_signature_header(conn) do
+    case get_req_header(conn, "accept-signature") do
+      [header | _] -> header
+      [] -> nil
+    end
+  end
+
+  defp star_requested?(conn, params) do
+    params["format"] == "star" or accept_star?(conn)
+  end
+
+  defp accept_star?(conn) do
+    conn
+    |> get_req_header("accept")
+    |> Enum.any?(fn value -> String.contains?(value, "application/vnd.dasl.star") end)
+  end
+
+  # A space archive arrives as one raw body, like a repo import. The read is
+  # capped at the same size the repo import accepts, so a body over it is
+  # refused while the socket is still being drained.
+  defp read_import_body(conn) do
+    max = Pesque.repo_import_max_bytes()
+
+    case read_body(conn, length: max) do
+      {:ok, body, conn} ->
+        {:ok, body, conn}
+
+      {:more, _partial, _conn} ->
+        {:error, 413, "PayloadTooLarge", "import is larger than #{max} bytes"}
+
+      {:error, reason} ->
+        {:error, 400, "InvalidRequest", "could not read the request body: #{reason}"}
+    end
+  end
+
+  defp put_mac_headers(conn, headers) when is_map(headers) do
+    Enum.reduce(headers, conn, fn {name, value}, acc ->
+      put_resp_header(acc, String.downcase(to_string(name)), to_string(value))
+    end)
+  end
+
+  defp put_mac_headers(conn, _headers), do: conn
 
   defp normalize_write(write) when is_map(write) do
     case Map.fetch(write, "value") do
@@ -472,6 +841,47 @@ defmodule PesqueWeb.Xrpc.SpaceController do
     case params[key] do
       value when is_binary(value) and value != "" -> value
       _ -> nil
+    end
+  end
+
+  defp optional_any(params, keys) do
+    Enum.find_value(keys, fn key -> optional_string(params, key) end)
+  end
+
+  defp optional_list(params, key) do
+    case params[key] do
+      value when is_list(value) -> value
+      _ -> nil
+    end
+  end
+
+  defp optional_boolean(params, key) do
+    case params[key] do
+      value when value in [true, "true"] -> true
+      value when value in [false, "false"] -> false
+      _ -> nil
+    end
+  end
+
+  defp optional_integer(params, key) do
+    case params[key] do
+      nil ->
+        {:ok, nil}
+
+      "" ->
+        {:ok, nil}
+
+      value when is_integer(value) ->
+        {:ok, value}
+
+      value when is_binary(value) ->
+        case Integer.parse(value) do
+          {integer, ""} -> {:ok, integer}
+          _ -> :error
+        end
+
+      _ ->
+        :error
     end
   end
 

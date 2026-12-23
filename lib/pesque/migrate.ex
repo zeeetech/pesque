@@ -42,19 +42,24 @@ defmodule Pesque.Migrate do
   for the PLC email code, default `&IO.gets/1`), `:log` (a 1-arity fun,
   default `&IO.puts/1`) and `:plc_token` (a code already requested from the old
   PDS, for a caller with no terminal to prompt on; when present it is used
-  instead of asking the old PDS to email a new one).
+  instead of asking the old PDS to email a new one). `:space_client` (default
+  `nil`) enables the STAR space import: it is a map (or module) implementing
+  `list_spaces/1`, `export_space_meta/1` and `get_space_repo/2`. Without one
+  the move is unchanged and answers `:ok`; with one it also imports every
+  space and answers `{:ok, %{spaces: imported_count}}`.
 
   Answers `:ok` on a completed move, or `{:error, reason}` at the first step
   that fails. Steps before the PLC submission can be retried: a second run
   reuses the account already created.
   """
-  @spec run(keyword()) :: :ok | {:error, term()}
+  @spec run(keyword()) :: :ok | {:ok, %{spaces: non_neg_integer()}} | {:error, term()}
   def run(opts) do
     client = Keyword.get(opts, :client, Http)
     prompt = Keyword.get(opts, :prompt, &IO.gets/1)
     log = Keyword.get(opts, :log, &IO.puts/1)
     plc_token = Keyword.get(opts, :plc_token)
     invite_code = Keyword.get(opts, :invite_code)
+    space_client = Keyword.get(opts, :space_client)
     did_resolver = Keyword.get(opts, :did_resolver, &Pesque.DidResolver.resolve/1)
 
     with {:ok, old_pds} <- fetch(opts, :old_pds),
@@ -68,6 +73,7 @@ defmodule Pesque.Migrate do
          {:ok, _user} <- ensure_account(did, handle, email, password, invite_code, log),
          :ok <- import_repo(client, old_pds, session.access_jwt, did, log),
          :ok <- import_blobs(client, old_pds, session.access_jwt, did, log),
+         {:ok, spaces} <- import_spaces(did, space_client, log),
          {:ok, user} <- current_user(did),
          {:ok, credentials} <- Plc.recommended_credentials(user),
          :ok <- note(log, "asking the old PDS to sign the identity"),
@@ -78,7 +84,10 @@ defmodule Pesque.Migrate do
          :ok <- announce_identity(user, log),
          :ok <- activate(client, old_pds, session.access_jwt, did, log),
          :ok <- announce_crawl(log) do
-      :ok
+      case spaces do
+        nil -> :ok
+        count -> {:ok, %{spaces: count}}
+      end
     end
   end
 
@@ -103,6 +112,36 @@ defmodule Pesque.Migrate do
       :ok
     end
   end
+
+  @doc """
+  Lists the space URIs an account owns on an old PDS.
+
+  `auth_headers` are sent as they are: an OAuth bearer and whatever binding or
+  DPoP headers the credential requires. This is the client-side half of the
+  `:space_client` seam, so a caller can build the map `run/1` expects without
+  writing the HTTP itself.
+  """
+  @spec list_spaces(String.t(), [{String.t(), String.t()}], keyword()) ::
+          {:ok, [String.t()]} | {:error, term()}
+  def list_spaces(pds, auth_headers, opts \\ []),
+    do: Http.list_spaces(pds, auth_headers, opts)
+
+  @doc "Fetches a space's metadata archive as STAR bytes from an old PDS."
+  @spec export_space_meta(String.t(), [{String.t(), String.t()}], String.t(), keyword()) ::
+          {:ok, binary()} | {:error, term()}
+  def export_space_meta(pds, auth_headers, space_uri, opts \\ []),
+    do: Http.export_space_meta(pds, auth_headers, space_uri, opts)
+
+  @doc """
+  Fetches a space repository as STAR bytes from an old PDS.
+
+  An empty space answers `{:error, :not_found}`, which the space import treats
+  as nothing to copy rather than a failed move.
+  """
+  @spec get_space_repo(String.t(), [{String.t(), String.t()}], String.t(), String.t(), keyword()) ::
+          {:ok, binary()} | {:error, term()}
+  def get_space_repo(pds, auth_headers, space_uri, repo_did, opts \\ []),
+    do: Http.get_space_repo(pds, auth_headers, space_uri, repo_did, opts)
 
   defp fetch(opts, key) do
     case Keyword.fetch(opts, key) do
@@ -284,6 +323,74 @@ defmodule Pesque.Migrate do
       end
     end
   end
+
+  # With no space client the step is a no-op that answers nil, which keeps the
+  # move's return value at :ok for every existing caller.
+  defp import_spaces(_did, nil, _log), do: {:ok, nil}
+
+  defp import_spaces(did, space_client, log) do
+    with {:ok, spaces} <- space_client_list_spaces(space_client, did) do
+      total = length(spaces)
+      log.("importing #{pluralize(total, "space")} for #{did}")
+
+      case import_each_space(did, space_client, spaces, log, 0) do
+        {:ok, count} ->
+          log.("imported #{pluralize(count, "space")} for #{did}")
+          {:ok, count}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    end
+  end
+
+  defp import_each_space(_did, _space_client, [], _log, count), do: {:ok, count}
+
+  defp import_each_space(did, space_client, [space_uri | rest], log, count) do
+    with {:ok, meta_star} <- space_client_export_meta(space_client, space_uri),
+         {:ok, _meta} <- Pesque.Space.import_space_meta(:internal, meta_star, space: space_uri),
+         :ok <- import_space_repo(did, space_client, space_uri, log) do
+      import_each_space(did, space_client, rest, log, count + 1)
+    end
+  end
+
+  # A space with no repo to export is an empty space, not a failed move, so the
+  # two not-found answers skip the repo import and the space meta alone lands.
+  defp import_space_repo(did, space_client, space_uri, log) do
+    case space_client_get_repo(space_client, space_uri, did) do
+      {:ok, repo_star} ->
+        case Pesque.Space.import_repo(:internal, repo_star, space: space_uri) do
+          {:ok, _result} ->
+            log.("imported the repo for #{space_uri}")
+            :ok
+
+          {:error, reason} ->
+            {:error, reason}
+        end
+
+      {:error, reason} when reason in [:space_record_not_found, :not_found] ->
+        log.("no repo to import for #{space_uri}")
+        :ok
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  # A space client is either a map of functions (the seam `run/1` documents) or
+  # a module naming them, and the move calls either shape the same way.
+  defp space_client_list_spaces(client, did) when is_map(client), do: client.list_spaces.(did)
+  defp space_client_list_spaces(client, did), do: client.list_spaces(did)
+
+  defp space_client_export_meta(client, space_uri) when is_map(client),
+    do: client.export_space_meta.(space_uri)
+
+  defp space_client_export_meta(client, space_uri), do: client.export_space_meta(space_uri)
+
+  defp space_client_get_repo(client, space_uri, did) when is_map(client),
+    do: client.get_space_repo.(space_uri, did)
+
+  defp space_client_get_repo(client, space_uri, did), do: client.get_space_repo(space_uri, did)
 
   defp pluralize(1, noun), do: "1 #{noun}"
   defp pluralize(count, noun), do: "#{count} #{noun}s"
@@ -524,6 +631,56 @@ defmodule Pesque.Migrate.Http do
     end
   end
 
+  @doc """
+  Lists the spaces an account owns on the old PDS.
+
+  `auth_headers` are sent verbatim, so an OAuth caller passes the same bearer
+  and binding headers it would use for any other request. The answer carries
+  the list's space URIs only.
+  """
+  def list_spaces(base_url, auth_headers, _opts \\ []) do
+    path = "/xrpc/com.atproto.space.listSpaces"
+
+    with {:ok, _headers, body} <-
+           get_with_headers(base_url, path, auth_headers, @json_max_bytes),
+         {:ok, spaces} <- space_list(body) do
+      {:ok, spaces}
+    end
+  end
+
+  @doc "Fetches a space's metadata archive as STAR bytes."
+  def export_space_meta(base_url, auth_headers, space_uri, _opts \\ []) do
+    path = "/xrpc/com.atproto.space.exportSpaceMeta?space=" <> encode(space_uri)
+
+    with {:ok, _headers, body} <-
+           get_with_headers(base_url, path, auth_headers, Pesque.repo_import_max_bytes()) do
+      {:ok, body}
+    end
+  end
+
+  @doc """
+  Fetches one repo of a space as STAR bytes.
+
+  `format=star` is explicit and the accept header asks for the same type, so
+  the old PDS answers the archive rather than a CAR. An empty space has no
+  repo to export and is answered `{:error, :not_found}`; that is a skip for
+  the move, not a failure.
+  """
+  def get_space_repo(base_url, auth_headers, space_uri, repo_did, _opts \\ []) do
+    path =
+      "/xrpc/com.atproto.space.getRepo?space=" <>
+        encode(space_uri) <> "&repo=" <> encode(repo_did) <> "&format=star"
+
+    headers = [{"accept", "application/vnd.dasl.star"} | auth_headers]
+
+    with {:ok, _headers, body} <-
+           get_with_headers(base_url, path, headers, Pesque.repo_import_max_bytes()) do
+      {:ok, body}
+    else
+      {:error, reason} -> {:error, space_repo_error(reason)}
+    end
+  end
+
   @impl true
   def request_plc_signature(base_url, access_jwt) do
     with {:ok, _headers, _body} <-
@@ -589,6 +746,43 @@ defmodule Pesque.Migrate.Http do
     end
   end
 
+  # listSpaces answers a list of space views. The move only needs each URI, so
+  # a bare string and the usual `space`/`uri` view shapes read the same way.
+  defp space_list(body) do
+    case JSON.decode(body) do
+      {:ok, %{"spaces" => spaces}} when is_list(spaces) ->
+        {:ok, spaces |> Enum.flat_map(&space_uri/1) |> Enum.uniq()}
+
+      _ ->
+        {:error, :invalid_response}
+    end
+  end
+
+  defp space_uri(uri) when is_binary(uri) and uri != "", do: [uri]
+  defp space_uri(%{"space" => uri}) when is_binary(uri), do: [uri]
+  defp space_uri(%{"uri" => uri}) when is_binary(uri), do: [uri]
+  defp space_uri(_space), do: []
+
+  # A missing repo is how an empty space answers, and the move skips it. Every
+  # other status is kept as the old PDS sent it.
+  defp space_repo_error({:old_pds_status, 404}), do: :not_found
+
+  defp space_repo_error({:old_pds_status, status, message}) when is_binary(message) do
+    if not_found_message?(message) do
+      :not_found
+    else
+      {:old_pds_status, status, message}
+    end
+  end
+
+  defp space_repo_error(reason), do: reason
+
+  defp not_found_message?(message) do
+    message
+    |> String.downcase()
+    |> String.contains?("not found")
+  end
+
   defp post(base_url, path, access_jwt, body) do
     request(
       :post,
@@ -616,6 +810,10 @@ defmodule Pesque.Migrate.Http do
 
   defp get(base_url, path, access_jwt, max_bytes) do
     request(:get, url(base_url, path), headers(access_jwt), nil, nil, max_bytes)
+  end
+
+  defp get_with_headers(base_url, path, auth_headers, max_bytes) do
+    request(:get, url(base_url, path), auth_headers, nil, nil, max_bytes)
   end
 
   defp request(method, url, headers, content_type, body, max_bytes) do
