@@ -184,7 +184,7 @@ msgstr ""
 msgid "This application is asking to act as you with these scopes:"
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:466
+#: lib/pesque_web/oauth/authorization_controller.ex:477
 #, elixir-autogen, elixir-format
 msgid "What this set grants"
 msgstr ""
@@ -1062,21 +1062,21 @@ msgstr ""
 msgid "under multi a handle is %{domain} or looks like <name>.%{domain}"
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:376
+#: lib/pesque_web/oauth/authorization_controller.ex:378
 #, elixir-autogen, elixir-format
 msgid "Repository records (%{count} permission)"
 msgid_plural "Repository records (%{count} permissions)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:394
+#: lib/pesque_web/oauth/authorization_controller.ex:405
 #, elixir-autogen, elixir-format
 msgid "Service calls on %{aud} (%{count} permission)"
 msgid_plural "Service calls on %{aud} (%{count} permissions)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:385
+#: lib/pesque_web/oauth/authorization_controller.ex:396
 #, elixir-autogen, elixir-format
 msgid "Service calls on any service (%{count} permission)"
 msgid_plural "Service calls on any service (%{count} permissions)"
@@ -1165,3 +1165,10 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "too many requests"
 msgstr ""
+
+#: lib/pesque_web/oauth/authorization_controller.ex:387
+#, elixir-autogen, elixir-format
+msgid "Spaces (%{count} permission)"
+msgid_plural "Spaces (%{count} permissions)"
+msgstr[0] ""
+msgstr[1] ""

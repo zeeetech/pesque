@@ -58,9 +58,80 @@ defmodule Pesque.OAuth.Permission.Format do
   def describe(%Permission{resource: :include, nsid: nsid, aud: aud}),
     do: "Grants the permissions in the #{nsid} set#{aud_clause(aud)}"
 
+  def describe(%Permission{resource: :space} = permission) do
+    target = space_target(permission)
+    summary = space_summary(permission)
+
+    if permission.space_type == "*" and permission.authority == "*" do
+      "Warning: broad access to all spaces of any type on any account (#{summary})"
+    else
+      "Access #{target} (#{summary})"
+    end
+  end
+
   defp aud_clause("*"), do: " on any service"
   defp aud_clause(nil), do: ""
   defp aud_clause(aud), do: " on " <> aud
+
+  defp space_target(%Permission{space_type: type, authority: authority, skey: skey}) do
+    type_label = if type == "*", do: "any space type", else: "#{type} spaces"
+
+    auth_label =
+      case authority do
+        auth when auth in [nil, "self"] -> ""
+        "*" -> " on any account"
+        did -> " owned by #{did}"
+      end
+
+    skey_label =
+      case skey do
+        skey when skey in [nil, "*"] -> ""
+        skey -> " (key #{skey})"
+      end
+
+    type_label <> auth_label <> skey_label
+  end
+
+  defp space_summary(%Permission{} = permission) do
+    actions = permission.action || [:read, :create, :update, :delete]
+    collections = permission.collection || []
+    manages = permission.manage || []
+
+    record_capabilities =
+      actions
+      |> Enum.map_join(", ", &space_action_label/1)
+      |> space_collection_clause(actions, collections)
+
+    manage_capabilities =
+      if manages == [] do
+        ""
+      else
+        "manage (#{Enum.map_join(manages, ", ", &Atom.to_string/1)})"
+      end
+
+    [record_capabilities, manage_capabilities]
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.join(", ")
+  end
+
+  defp space_collection_clause(record_capabilities, actions, collections) do
+    if collections != [] and Enum.any?(actions, &(&1 in [:create, :update, :delete])) do
+      record_capabilities <> " in " <> Enum.join(collections, ", ")
+    else
+      record_capabilities
+    end
+  end
+
+  defp space_action_label(:read_self), do: "read your own records"
+  defp space_action_label(:read), do: "read"
+  defp space_action_label(:create), do: "create"
+  defp space_action_label(:update), do: "update"
+  defp space_action_label(:delete), do: "delete"
+
+  defp space_action_label(action) when is_atom(action),
+    do: action |> Atom.to_string() |> String.replace("_", " ")
+
+  defp space_action_label(action), do: to_string(action)
 
   # "Create, update and delete" from [:create, :update, :delete].
   defp verb_list(actions) do

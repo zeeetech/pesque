@@ -516,9 +516,13 @@ defmodule PesqueWeb.OAuth.FlowTest do
       granted = Client.approve(ctx.user, ctx.key, client_id: client, scope: declared)
       tokens = tokens_for(ctx, granted)
 
-      assert tokens["scope"] == "atproto repo:app.kimbia.adventure blob:image/*"
+      assert tokens["scope"] ==
+               "atproto repo:app.kimbia.adventure space:space.for-my.circle?collection=space.for-my.activity&manage=create blob:image/*"
+
       assert {:ok, claims} = OAuth.verify_access_token(tokens["access_token"])
-      assert claims["scope"] == "atproto repo:app.kimbia.adventure blob:image/*"
+
+      assert claims["scope"] ==
+               "atproto repo:app.kimbia.adventure space:space.for-my.circle?collection=space.for-my.activity&manage=create blob:image/*"
     end
 
     test "large scope sets keep the wire JWT compact without a scope claim", ctx do

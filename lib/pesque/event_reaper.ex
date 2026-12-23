@@ -34,6 +34,7 @@ defmodule Pesque.EventReaper do
   alias Pesque.OAuth.Token, as: OAuthToken
   alias Pesque.Repo
   alias Pesque.RepoStore
+  alias Pesque.Space.BlobGuard
 
   @retention_days 7
   @credential_grace_hours 24
@@ -163,6 +164,8 @@ defmodule Pesque.EventReaper do
               MapSet.put(acc, {record.did, cid})
             end)
           end)
+
+        referenced = MapSet.union(referenced, BlobGuard.referenced_pairs())
 
         RepoStore.blobs_before(cutoff)
         |> Enum.reject(&MapSet.member?(referenced, {&1.did, &1.cid}))

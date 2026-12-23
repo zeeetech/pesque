@@ -39,6 +39,7 @@ defmodule Pesque.RepoStore do
   defdelegate blobs_before(arg1), to: Blobs
   defdelegate delete_blob(arg1, arg2), to: Blobs
   defdelegate blob_cids(arg1, arg2, arg3), to: Blobs
+  defdelegate blob_cids(arg1, arg2, arg3, arg4), to: Blobs
   defdelegate max_seq(), to: Store
   defdelegate event_cursor(), to: Store
   defdelegate claim_event_seq(), to: Store

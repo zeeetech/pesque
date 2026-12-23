@@ -13,6 +13,12 @@ defmodule PesqueWeb.Plugs.Auth do
       the two app-password tiers), and gated on the grants that claim
       computes to
 
+  Besides `:grants`, successful authentication assigns `:auth_kind` (`:oauth`
+  or `:session`, the kind the token claimed in its own header) and
+  `:client_id` (the token's client id for an OAuth token, `nil` otherwise), so
+  route-level code such as the ATProto Spaces surface can tell a client apart
+  from a legacy session and check fine-grained `space:` scopes itself.
+
   Which is which is decided by the `alg` in the token's own header rather than
   by trying one verifier and falling back to the other. A fallback would mean
   a token that failed the OAuth check gets a second chance against the legacy
@@ -36,6 +42,12 @@ defmodule PesqueWeb.Plugs.Auth do
   controller's own validation is already about to answer 400, 401 or 415 and
   no permission check belongs ahead of a request that will not reach an
   action.
+
+  One requirement is about the credential rather than a permission:
+  `:space_oauth` on the ATProto Spaces routes accepts only a DPoP-verified
+  OAuth token, never a legacy session (the account password or an app
+  password), so a password-derived credential can never reach the Spaces
+  surface (Invariant 4).
 
   The account is looked up, not inferred from the token's subject. A validly
   signed token for an account this server does not host has no one behind it,
@@ -123,7 +135,13 @@ defmodule PesqueWeb.Plugs.Auth do
          {:ok, conn} <- prove(conn, kind, token, claims),
          {:ok, grants} <- authorize(kind, claims, require, conn),
          {:ok, user} <- account(claims) do
-      {:ok, assign(conn, :grants, grants), user}
+      conn =
+        conn
+        |> assign(:grants, grants)
+        |> assign(:auth_kind, kind)
+        |> assign(:client_id, if(kind == :oauth, do: claims["client_id"], else: nil))
+
+      {:ok, conn, user}
     else
       {:error, reason, failed} -> {:error, reason, failed}
       {:error, reason} -> {:error, reason, conn}
@@ -222,6 +240,9 @@ defmodule PesqueWeb.Plugs.Auth do
   defp authorize(:session, _claims, :app_password_management, _conn),
     do: {:error, {:insufficient_scope, "app password management (a privileged credential)"}}
 
+  defp authorize(:session, _claims, :space_oauth, _conn),
+    do: {:error, :rejected_token}
+
   defp authorize(:session, claims, require, conn) do
     grants = Grants.from_session_scope(claims["scope"])
 
@@ -257,6 +278,8 @@ defmodule PesqueWeb.Plugs.Auth do
   # The requirement that is only a valid token, for either kind: what the
   # route reveals beyond the account's identity is the controller's to gate.
   defp satisfied?(_grants, :session, _conn), do: :ok
+
+  defp satisfied?(_grants, :space_oauth, _conn), do: :ok
 
   # The two requirements that are not one permission, answered against the
   # grants directly, each with the string the 403 names.

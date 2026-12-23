@@ -9,6 +9,7 @@ defmodule PesqueWeb.Xrpc.SyncController do
   alias Pesque.CID
   alias Pesque.Repo
   alias Pesque.RepoStore
+  alias Pesque.Space.BlobGuard
   alias PesqueWeb.Xrpc
   alias PesqueWeb.Xrpc.Params
 
@@ -143,8 +144,15 @@ defmodule PesqueWeb.Xrpc.SyncController do
     case served_repo(did) do
       {:ok, did} ->
         case Blob.parse_cid(cid) do
-          {:ok, blob_cid} -> send_blob(conn, did, blob_cid)
-          {:error, _reason} -> Xrpc.error(conn, 400, "InvalidRequest", "cid is not a blob CID")
+          {:ok, blob_cid} ->
+            if BlobGuard.space_only_blob?(did, CID.to_string(blob_cid)) do
+              Xrpc.error(conn, :not_found)
+            else
+              send_blob(conn, did, blob_cid)
+            end
+
+          {:error, _reason} ->
+            Xrpc.error(conn, 400, "InvalidRequest", "cid is not a blob CID")
         end
 
       {:error, reason} ->
@@ -284,7 +292,11 @@ defmodule PesqueWeb.Xrpc.SyncController do
       {:ok, did} ->
         {limit, offset} = Params.page(params, 500, 1000)
 
-        cids = RepoStore.blob_cids(did, limit + 1, offset)
+        cids =
+          case BlobGuard.space_only_cids(did) do
+            [] -> RepoStore.blob_cids(did, limit + 1, offset)
+            excluded -> RepoStore.blob_cids(did, limit + 1, offset, excluded)
+          end
 
         reply =
           %{"cids" => Enum.take(cids, limit)}

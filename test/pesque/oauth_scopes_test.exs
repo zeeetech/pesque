@@ -5,8 +5,8 @@ defmodule Pesque.OAuth.ScopesTest do
 
   The rule the profile sets is that `atproto` is required, `openid` is
   incompatible, and per OAuth 2.1 §1.4.1 unrecognized or unsupported scopes
-  are silently dropped so newer or third-party scopes (like `space:` or
-  `account:*`) do not break login for the remaining recognized scopes.
+  are silently dropped so newer or third-party scopes (like `account:*`) do
+  not break login for the remaining recognized scopes.
   """
 
   use ExUnit.Case, async: true
@@ -51,6 +51,12 @@ defmodule Pesque.OAuth.ScopesTest do
              Scopes.validate("atproto account:status?action=manage")
 
     assert {:ok, "atproto identity:handle"} = Scopes.validate("atproto identity:handle")
+
+    assert {:ok,
+            "atproto space:space.for-my.circle?collection=space.for-my.activity&manage=create"} =
+             Scopes.validate(
+               "atproto space:space.for-my.circle?collection=space.for-my.activity&manage=create"
+             )
   end
 
   test "a request without atproto is refused" do
@@ -85,13 +91,15 @@ defmodule Pesque.OAuth.ScopesTest do
     assert {:ok, "atproto"} = Scopes.validate("atproto rpc:app.example.get")
   end
 
-  test "real-world unsupported scopes from Kimbia and Tangled are filtered out" do
+  test "real-world scopes from Kimbia are kept while Tangled's account:* is dropped" do
     kimbia =
       "atproto repo:app.kimbia.adventure " <>
         "space:space.for-my.circle?collection=space.for-my.activity&manage=create " <>
         "blob:image/*"
 
-    assert {:ok, "atproto repo:app.kimbia.adventure blob:image/*"} = Scopes.validate(kimbia)
+    assert {:ok,
+            "atproto repo:app.kimbia.adventure space:space.for-my.circle?collection=space.for-my.activity&manage=create blob:image/*"} =
+             Scopes.validate(kimbia)
 
     tangled =
       "atproto account:*?action=manage repo:sh.tangled.repo?action=create&action=update&action=delete"

@@ -351,12 +351,14 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
     |> Map.delete(nil)
     |> Enum.filter(fn
       {:repo, items} -> length(items) >= @group_threshold
+      {:space, items} -> length(items) >= @group_threshold
       {{:rpc, _aud}, items} -> length(items) >= rpc_min
     end)
     |> Map.new()
   end
 
   defp group_key({_raw, {:ok, %Permission{resource: :repo}}}), do: :repo
+  defp group_key({_raw, {:ok, %Permission{resource: :space}}}), do: :space
   defp group_key({_raw, {:ok, %Permission{resource: :rpc, aud: aud}}}), do: {:rpc, aud}
   defp group_key(_entry), do: nil
 
@@ -376,6 +378,15 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
     ngettext(
       "Repository records (%{count} permission)",
       "Repository records (%{count} permissions)",
+      count,
+      count: count
+    )
+  end
+
+  defp group_summary(:space, count) do
+    ngettext(
+      "Spaces (%{count} permission)",
+      "Spaces (%{count} permissions)",
       count,
       count: count
     )

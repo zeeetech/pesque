@@ -478,6 +478,7 @@ defmodule Pesque.OAuth do
   # got, where an exchange is a new session and takes the strict path.
   defp issue(did, client_id, scope, jkt, client_auth_jkt, session_id, opts \\ []) do
     with {:ok, concrete} <- PermissionSets.resolve_and_expand(Grants.parse(scope), opts) do
+      concrete = Enum.map(concrete, &Permission.resolve_self(&1, did))
       grants = Enum.map_join(concrete, " ", &Permission.serialize/1)
 
       now = System.system_time(:second)

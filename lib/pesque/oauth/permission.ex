@@ -34,10 +34,17 @@ defmodule Pesque.OAuth.Permission do
     # one-element, or the :any atom for the method-unscoped form.
     lxm: [],
     # blob: lowercased MIME patterns, one per value.
-    accept: []
+    accept: [],
+    # space: the space type NSID, or "*".
+    space_type: nil,
+    # space: "self", "*", or a DID.
+    authority: nil,
+    # space: the record key, or "*".
+    skey: nil,
+    # space: the manage operations, one per value.
+    manage: []
   ]
 
-  @type t :: %__MODULE__{}
   @type resource ::
           :atproto
           # Internal only: the account-password session's full grant. Never
@@ -52,7 +59,25 @@ defmodule Pesque.OAuth.Permission do
           | :account
           | :identity
           | :include
+          | :space
   @type action :: :create | :update | :delete
+  @type space_action :: :read_self | :read | :create | :update | :delete
+  @type space_manage :: :create | :update | :delete
+
+  @type t :: %__MODULE__{
+          resource: resource(),
+          aud: String.t() | nil,
+          attr: :email | :repo | :status | :handle | :* | nil,
+          nsid: String.t() | nil,
+          collection: [String.t()],
+          action: [action() | space_action()] | action() | nil,
+          lxm: [String.t()] | :any,
+          accept: [String.t()],
+          space_type: String.t() | nil,
+          authority: String.t() | nil,
+          skey: String.t() | nil,
+          manage: [space_manage()]
+        }
 
   # The same shape Pesque.ServiceAuth checks audiences against, with the
   # fragment required: a permission naming a service names the service by its
@@ -68,7 +93,19 @@ defmodule Pesque.OAuth.Permission do
   @account_actions %{"read" => :read, "manage" => :manage}
   @identity_attrs %{"handle" => :handle, "*" => :*}
 
-  @parse_resources ~w(atproto transition repo rpc blob account identity include)
+  @did_regex ~r/^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$/
+
+  @space_actions %{
+    "read_self" => :read_self,
+    "read" => :read,
+    "create" => :create,
+    "update" => :update,
+    "delete" => :delete
+  }
+
+  @space_manage_ops %{"create" => :create, "update" => :update, "delete" => :delete}
+
+  @parse_resources ~w(atproto transition repo rpc blob account identity include space)
 
   @doc "Whether `scope` is a well-formed, understood permission scope string."
   @spec parse_scope(term()) :: {:ok, t()} | {:error, term()}
@@ -284,6 +321,29 @@ defmodule Pesque.OAuth.Permission do
     end
   end
 
+  defp semantics("space", :none, _params), do: {:error, {:bad_positional, :space}}
+
+  defp semantics("space", {:some, space_type}, params) do
+    with :ok <- known_params(params, ["authority", "skey", "collection", "action", "manage"]),
+         {:ok, space_type} <- space_type_value(space_type),
+         {:ok, authority} <- optional_param(params, "authority", &space_authority?/1),
+         {:ok, skey} <- optional_param(params, "skey", &space_skey?/1),
+         {:ok, collections} <- space_collections(params),
+         {:ok, action} <- space_actions(params),
+         {:ok, manage} <- space_manage(params) do
+      {:ok,
+       %Permission{
+         resource: :space,
+         space_type: space_type,
+         authority: authority || "self",
+         skey: skey || "*",
+         collection: collections,
+         action: action,
+         manage: manage
+       }}
+    end
+  end
+
   # A parameter is either the positional value or one of an array, never both:
   # `repo:com.example.record?collection=com.example.other` says two different
   # things and is refused rather than resolved.
@@ -349,6 +409,77 @@ defmodule Pesque.OAuth.Permission do
 
       true ->
         {:error, {:bad_parameter, "action"}}
+    end
+  end
+
+  # space: the spaceType is a concrete NSID or the whole-value wildcard, and
+  # every parameter is optional with the defaults the specification names.
+  defp space_type_value(value) do
+    with :ok <- wildcards([value]),
+         :ok <- nsid_values([value], "spaceType") do
+      {:ok, value}
+    else
+      _error -> {:error, {:bad_positional, :space}}
+    end
+  end
+
+  defp space_authority?("self"), do: true
+  defp space_authority?("*"), do: true
+  defp space_authority?(value) when is_binary(value), do: Regex.match?(@did_regex, value)
+  defp space_authority?(_value), do: false
+
+  defp space_skey?("*"), do: true
+
+  defp space_skey?(value) when is_binary(value),
+    do: byte_size(value) >= 1 and byte_size(value) <= 512
+
+  defp space_skey?(_value), do: false
+
+  defp space_collections(params) do
+    values = for {"collection", value} <- params, do: value
+
+    if values == [] do
+      {:ok, []}
+    else
+      with :ok <- wildcards(values),
+           :ok <- nsid_values(values, "collection"),
+           true <- length(values) == length(Enum.uniq(values)) do
+        {:ok, values}
+      else
+        _error -> {:error, {:bad_parameter, "collection"}}
+      end
+    end
+  end
+
+  defp space_actions(params) do
+    values = for {"action", value} <- params, do: value
+
+    cond do
+      values == [] ->
+        {:ok, nil}
+
+      Enum.all?(values, &Map.has_key?(@space_actions, &1)) and
+          length(values) == length(Enum.uniq(values)) ->
+        {:ok, Enum.map(values, &Map.fetch!(@space_actions, &1))}
+
+      true ->
+        {:error, {:bad_parameter, "action"}}
+    end
+  end
+
+  defp space_manage(params) do
+    values = for {"manage", value} <- params, do: value
+
+    cond do
+      values == [] ->
+        {:ok, []}
+
+      Enum.all?(values, &Map.has_key?(@space_manage_ops, &1)) and
+          length(values) == length(Enum.uniq(values)) ->
+        {:ok, Enum.map(values, &Map.fetch!(@space_manage_ops, &1))}
+
+      true ->
+        {:error, {:bad_parameter, "manage"}}
     end
   end
 
@@ -475,10 +606,37 @@ defmodule Pesque.OAuth.Permission do
     "include:" <> nsid <> params([{"aud", encode_value(aud)}])
   end
 
+  def serialize(%Permission{resource: :space, space_type: space_type} = permission) do
+    authority =
+      if permission.authority not in [nil, "self"],
+        do: [{"authority", encode_value(permission.authority)}],
+        else: []
+
+    skey =
+      if permission.skey not in [nil, "*"],
+        do: [{"skey", encode_value(permission.skey)}],
+        else: []
+
+    pairs =
+      authority ++
+        skey ++
+        Enum.map(permission.collection, &{"collection", &1}) ++
+        space_action_params(permission.action) ++
+        Enum.map(permission.manage, &{"manage", Atom.to_string(&1)})
+
+    "space:" <> space_type <> params(pairs)
+  end
+
   defp action_params(nil), do: []
 
   defp action_params(actions) do
     Enum.map(actions, fn action -> {"action", Atom.to_string(action)} end)
+  end
+
+  defp space_action_params(nil), do: []
+
+  defp space_action_params(actions) do
+    Enum.map(actions, &{"action", Atom.to_string(&1)})
   end
 
   defp params([]), do: ""
@@ -522,6 +680,29 @@ defmodule Pesque.OAuth.Permission do
          {:ok, lxms} <- set_lxms(member),
          {:ok, aud} <- set_aud(member) do
       {:ok, %Permission{resource: :rpc, lxm: lxms, aud: aud}}
+    else
+      _error -> :skip
+    end
+  end
+
+  def from_set_member(%{"type" => "permission", "resource" => "space"} = member) do
+    with :ok <- set_space_keys(member),
+         {:ok, space_type} <- set_space_type(member),
+         {:ok, authority} <- set_space_authority(member),
+         {:ok, skey} <- set_space_skey(member),
+         {:ok, collection} <- set_space_collections(member),
+         {:ok, action} <- set_space_actions(Map.get(member, "action")),
+         {:ok, manage} <- set_space_manage(Map.get(member, "manage")) do
+      {:ok,
+       %Permission{
+         resource: :space,
+         space_type: space_type,
+         authority: authority,
+         skey: skey,
+         collection: collection,
+         action: action,
+         manage: manage
+       }}
     else
       _error -> :skip
     end
@@ -579,6 +760,100 @@ defmodule Pesque.OAuth.Permission do
     end
   end
 
+  @space_set_keys ~w(type resource spaceType authority skey collection action manage)
+
+  defp set_space_keys(member) do
+    if Enum.all?(Map.keys(member), &(&1 in @space_set_keys)),
+      do: :ok,
+      else: {:error, :unknown_key}
+  end
+
+  # A set member must name a concrete spaceType: the wildcard is only for the
+  # scope-string form, per RFC 0016.
+  defp set_space_type(member) do
+    case Map.get(member, "spaceType") do
+      space_type when is_binary(space_type) ->
+        if Regex.match?(@nsid_regex, space_type),
+          do: {:ok, space_type},
+          else: {:error, :bad_space_type}
+
+      _other ->
+        {:error, :bad_space_type}
+    end
+  end
+
+  defp set_space_authority(member) do
+    case Map.get(member, "authority") do
+      nil ->
+        {:ok, "self"}
+
+      authority when is_binary(authority) ->
+        if space_authority?(authority),
+          do: {:ok, authority},
+          else: {:error, :bad_authority}
+
+      _other ->
+        {:error, :bad_authority}
+    end
+  end
+
+  defp set_space_skey(member) do
+    case Map.get(member, "skey") do
+      nil ->
+        {:ok, "*"}
+
+      skey when is_binary(skey) ->
+        if space_skey?(skey), do: {:ok, skey}, else: {:error, :bad_skey}
+
+      _other ->
+        {:error, :bad_skey}
+    end
+  end
+
+  defp set_space_collections(member) do
+    case Map.get(member, "collection") do
+      nil ->
+        {:ok, []}
+
+      collections when is_list(collections) ->
+        if Enum.all?(collections, &space_collection?/1),
+          do: {:ok, collections},
+          else: {:error, :bad_collection}
+
+      _other ->
+        {:error, :bad_collection}
+    end
+  end
+
+  defp space_collection?(value),
+    do: is_binary(value) and (value == "*" or Regex.match?(@nsid_regex, value))
+
+  defp set_space_actions(nil), do: {:ok, nil}
+
+  defp set_space_actions(actions) when is_list(actions) do
+    if Enum.all?(actions, &(is_binary(&1) and Map.has_key?(@space_actions, &1))) and
+         length(actions) == length(Enum.uniq(actions)) do
+      {:ok, Enum.map(actions, &Map.fetch!(@space_actions, &1))}
+    else
+      {:error, :bad_action}
+    end
+  end
+
+  defp set_space_actions(_actions), do: {:error, :bad_action}
+
+  defp set_space_manage(nil), do: {:ok, []}
+
+  defp set_space_manage(manage) when is_list(manage) do
+    if Enum.all?(manage, &(is_binary(&1) and Map.has_key?(@space_manage_ops, &1))) and
+         length(manage) == length(Enum.uniq(manage)) do
+      {:ok, Enum.map(manage, &Map.fetch!(@space_manage_ops, &1))}
+    else
+      {:error, :bad_manage}
+    end
+  end
+
+  defp set_space_manage(_manage), do: {:error, :bad_manage}
+
   @doc "The inverse of `from_set_member/1`, for the stored grants column."
   @spec to_set_member(t()) :: map()
   def to_set_member(%Permission{resource: :repo, collection: collections, action: action}) do
@@ -613,17 +888,62 @@ defmodule Pesque.OAuth.Permission do
     if aud, do: Map.put(member, "aud", aud), else: member
   end
 
+  def to_set_member(%Permission{resource: :space} = permission) do
+    %{
+      "type" => "permission",
+      "resource" => "space",
+      "spaceType" => permission.space_type
+    }
+    |> put_space_authority(permission.authority)
+    |> put_space_skey(permission.skey)
+    |> put_space_collection(permission.collection)
+    |> put_space_action(permission.action)
+    |> put_space_manage(permission.manage)
+  end
+
   # atproto and the transition scopes have no set-member form: expansion
   # replaces them with concrete permissions before anything is stored.
   def to_set_member(%Permission{resource: resource}) do
     %{"type" => "permission", "resource" => Atom.to_string(resource)}
   end
 
+  defp put_space_authority(member, authority) when authority in [nil, "self"], do: member
+
+  defp put_space_authority(member, authority),
+    do: Map.put(member, "authority", authority)
+
+  defp put_space_skey(member, skey) when skey in [nil, "*"], do: member
+
+  defp put_space_skey(member, skey), do: Map.put(member, "skey", skey)
+
+  defp put_space_collection(member, collection) when collection in [nil, []], do: member
+
+  defp put_space_collection(member, collection),
+    do: Map.put(member, "collection", collection)
+
+  defp put_space_action(member, nil), do: member
+
+  defp put_space_action(member, action),
+    do: Map.put(member, "action", Enum.map(action, &Atom.to_string/1))
+
+  defp put_space_manage(member, manage) when manage in [nil, []], do: member
+
+  defp put_space_manage(member, manage),
+    do: Map.put(member, "manage", Enum.map(manage, &Atom.to_string/1))
+
   defp put_member_action(member, nil), do: member
 
   defp put_member_action(member, actions) do
     Map.put(member, "action", Enum.map(actions, &Atom.to_string/1))
   end
+
+  @doc "Resolves `authority: \"self\"` (or nil) on a `:space` permission to the granting user's DID."
+  @spec resolve_self(t(), String.t()) :: t()
+  def resolve_self(%Permission{resource: :space, authority: auth} = perm, did)
+      when auth in [nil, "self"] and is_binary(did),
+      do: %{perm | authority: did}
+
+  def resolve_self(perm, _did), do: perm
 
   @doc """
   Whether a granted permission covers a required one.
@@ -713,6 +1033,29 @@ defmodule Pesque.OAuth.Permission do
   def covers?(%Permission{resource: :identity, attr: :*}, %Permission{resource: :identity}),
     do: true
 
+  def covers?(
+        %Permission{resource: :space} = granted,
+        %Permission{resource: :space} = required
+      ) do
+    space_type_ok = granted.space_type == "*" or granted.space_type == required.space_type
+    authority_ok = granted.authority == "*" or granted.authority == required.authority
+    skey_ok = granted.skey in [nil, "*"] or granted.skey == required.skey
+
+    manage_ok =
+      if required.manage in [nil, []],
+        do: true,
+        else: Enum.all?(required.manage, &(&1 in granted.manage))
+
+    action_ok =
+      if required.action in [nil, []],
+        do: true,
+        else: space_actions_covered?(granted, required)
+
+    space_type_ok and authority_ok and skey_ok and manage_ok and action_ok and
+      ((is_list(required.action) and required.action != []) or
+         (is_list(required.manage) and required.manage != []))
+  end
+
   # include never covers anything directly: expansion replaces it with the
   # concrete permissions before grants reach the plug.
   def covers?(_granted, _required), do: false
@@ -724,6 +1067,28 @@ defmodule Pesque.OAuth.Permission do
       [_type, subtype] -> subtype
       [_type] -> ""
     end
+  end
+
+  defp space_actions_covered?(granted, required) do
+    effective_actions = granted.action || [:read, :create, :update, :delete]
+
+    Enum.all?(required.action, fn
+      :read_self ->
+        :read_self in effective_actions or :read in effective_actions
+
+      :read ->
+        :read in effective_actions
+
+      write_act when write_act in [:create, :update, :delete] ->
+        write_act in effective_actions and
+          space_collections_covered?(granted.collection, required.collection)
+    end)
+  end
+
+  defp space_collections_covered?(_granted, required) when required in [nil, []], do: true
+
+  defp space_collections_covered?(granted, required) do
+    Enum.all?(required, &("*" in granted or &1 in granted))
   end
 
   @doc "One human sentence for the consent page, per permission."
@@ -764,4 +1129,18 @@ defmodule Pesque.OAuth.Permission do
   @spec identity_required(:handle | :*) :: t()
   def identity_required(:handle), do: %Permission{resource: :identity, attr: :handle}
   def identity_required(:*), do: %Permission{resource: :identity, attr: :*}
+
+  @doc "The permission one space operation needs."
+  @spec space_required(keyword()) :: t()
+  def space_required(opts) do
+    %Permission{
+      resource: :space,
+      space_type: Keyword.fetch!(opts, :space_type),
+      authority: Keyword.get(opts, :authority, "self"),
+      skey: Keyword.get(opts, :skey, "*"),
+      collection: Keyword.get(opts, :collection, []),
+      action: Keyword.get(opts, :action),
+      manage: Keyword.get(opts, :manage, [])
+    }
+  end
 end

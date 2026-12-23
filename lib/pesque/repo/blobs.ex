@@ -45,10 +45,23 @@ defmodule Pesque.Repo.Blobs do
   this: the CID is all the endpoint answers, so selecting the row's bytes or
   MIME type would pull data nobody asked for.
   """
-  def blob_cids(did, limit, offset) do
+  def blob_cids(did, limit, offset, exclude \\ [])
+
+  def blob_cids(did, limit, offset, []) do
     Repo.all(
       from b in Blob,
         where: b.did == ^did,
+        order_by: b.cid,
+        limit: ^limit,
+        offset: ^offset,
+        select: b.cid
+    )
+  end
+
+  def blob_cids(did, limit, offset, exclude) when is_list(exclude) do
+    Repo.all(
+      from b in Blob,
+        where: b.did == ^did and b.cid not in ^exclude,
         order_by: b.cid,
         limit: ^limit,
         offset: ^offset,

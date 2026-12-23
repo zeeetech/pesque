@@ -234,6 +234,7 @@ defmodule Pesque.OAuth.PermissionSets do
 
   defp references(%Permission{resource: :repo, collection: collections}), do: collections
   defp references(%Permission{resource: :rpc, lxm: lxms}), do: lxms
+  defp references(%Permission{resource: :space, space_type: space_type}), do: [space_type]
 
   # Only an rpc member can carry an inherited audience, and `nil` here is
   # `inheritAud` speaking: filled from the include, or, with no audience on the
