@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.22.0](https://github.com/zeeetech/pesque/compare/pesque-v1.21.1...pesque-v1.22.0) (2026-12-25)
+
+
+### Features
+
+* **logging:** emit structured JSON logs ([d6850ab](https://github.com/zeeetech/pesque/commit/d6850abaef3e63f611ebe26bde01583376784dfc))
+
 ## [1.21.1](https://github.com/zeeetech/pesque/compare/pesque-v1.21.0...pesque-v1.21.1) (2026-12-25)
 
 
