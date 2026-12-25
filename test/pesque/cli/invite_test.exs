@@ -147,7 +147,7 @@ defmodule Pesque.Cli.InviteTest do
   test "under multi each code prints as the ready signup link" do
     put_mode(:multi)
 
-    output = ExUnit.CaptureIO.capture_io(fn -> assert :ok = Invite.run(["create"]) end)
+    output = capture_invite(["create"])
 
     assert [code] = minted_codes()
     assert output =~ "\n  #{Pesque.base_url()}/signup?code=#{code}\n"
@@ -157,7 +157,7 @@ defmodule Pesque.Cli.InviteTest do
   test "under single the codes print bare and name the account verb" do
     put_mode(:single)
 
-    output = ExUnit.CaptureIO.capture_io(fn -> assert :ok = Invite.run(["create"]) end)
+    output = capture_invite(["create"])
 
     assert [code] = minted_codes()
     assert output =~ "\n  #{code}\n"

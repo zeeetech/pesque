@@ -7,8 +7,18 @@ defmodule Mix.Tasks.Pesque.Prepare do
 
   @impl true
   def run([]) do
-    {:ok, _apps} = Application.ensure_all_started(:crypto)
-    Pesque.Release.prepare()
+    previous_level = Logger.level()
+
+    # Test preparation is not the system under test. Keep genuine errors, but
+    # do not print every migration and query before ExUnit starts capturing logs.
+    if Mix.env() == :test, do: Logger.configure(level: :error)
+
+    try do
+      {:ok, _apps} = Application.ensure_all_started(:crypto)
+      Pesque.Release.prepare()
+    after
+      if Mix.env() != :test, do: Logger.configure(level: previous_level)
+    end
   end
 
   def run(_args) do

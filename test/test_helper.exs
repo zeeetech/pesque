@@ -1,3 +1,5 @@
+Logger.configure(level: :warning)
+
 ExUnit.start(capture_log: true)
 
 # Manual mode for the whole suite. In :auto the pool checks a connection out

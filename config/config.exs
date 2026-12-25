@@ -30,6 +30,12 @@ config :logger, :default_formatter,
 
 config :logger, :default_handler, level: :info
 
+if config_env() == :prod do
+  config :logger, :default_formatter,
+    format: {Pesque.LogFormatter, :format},
+    utc_log: true
+end
+
 config :pesque, PesqueWeb.Endpoint,
   adapter: Bandit.PhoenixAdapter,
   render_errors: [

@@ -48,7 +48,10 @@ defmodule Pesque.CliTest do
       System.delete_env("PESQUE_DEBUG")
       on_exit(fn -> restore_env("PESQUE_DEBUG", previous) end)
 
-      assert {:usage, _text} = Cli.run(["--debug", "bogus"])
+      ExUnit.CaptureIO.capture_io(:stderr, fn ->
+        assert {:usage, _text} = Cli.run(["--debug", "bogus"])
+      end)
+
       assert Debug.enabled?()
       assert Process.get(:pesque_cli_debug) == true
 
@@ -254,7 +257,9 @@ defmodule Pesque.CliTest do
 
       output =
         ExUnit.CaptureIO.capture_io(:stdio, "typed\n", fn ->
-          assert :ok = Cli.run(["account", "revoke-app-password", "--did", user.did])
+          ExUnit.CaptureIO.capture_io(:stderr, fn ->
+            assert :ok = Cli.run(["account", "revoke-app-password", "--did", user.did])
+          end)
         end)
 
       assert output =~ "revoked app password typed"
@@ -264,7 +269,9 @@ defmodule Pesque.CliTest do
 
       output =
         ExUnit.CaptureIO.capture_io(fn ->
-          assert :ok = Cli.run(["account", "revoke-app-password", "--did", user.did])
+          ExUnit.CaptureIO.capture_io(:stderr, fn ->
+            assert :ok = Cli.run(["account", "revoke-app-password", "--did", user.did])
+          end)
         end)
 
       assert output =~ "revoked app password envnamed"
@@ -275,15 +282,17 @@ defmodule Pesque.CliTest do
 
       output =
         ExUnit.CaptureIO.capture_io(fn ->
-          assert :ok =
-                   Cli.run([
-                     "account",
-                     "revoke-app-password",
-                     "--did",
-                     user.did,
-                     "--name",
-                     "doomed"
-                   ])
+          ExUnit.CaptureIO.capture_io(:stderr, fn ->
+            assert :ok =
+                     Cli.run([
+                       "account",
+                       "revoke-app-password",
+                       "--did",
+                       user.did,
+                       "--name",
+                       "doomed"
+                     ])
+          end)
         end)
 
       assert output =~ "revoked app password doomed"

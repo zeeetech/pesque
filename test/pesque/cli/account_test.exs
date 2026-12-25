@@ -58,15 +58,17 @@ defmodule Pesque.Cli.AccountTest do
 
       output =
         ExUnit.CaptureIO.capture_io(@password <> "\n", fn ->
-          assert :ok =
-                   Account.run([
-                     "create",
-                     "--handle",
-                     handle,
-                     "--email",
-                     email,
-                     "--json"
-                   ])
+          ExUnit.CaptureIO.capture_io(:stderr, fn ->
+            assert :ok =
+                     Account.run([
+                       "create",
+                       "--handle",
+                       handle,
+                       "--email",
+                       email,
+                       "--json"
+                     ])
+          end)
         end)
 
       assert {:ok, %{"account" => account}} = JSON.decode(output)
