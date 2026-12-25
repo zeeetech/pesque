@@ -14,6 +14,7 @@ defmodule Pesque.ServiceAuth do
   implementation can verify with the published multibase key.
   """
 
+  alias Pesque.Accounts
   alias Pesque.Base58
   alias Pesque.DidResolver
   alias Pesque.Keys
@@ -153,10 +154,7 @@ defmodule Pesque.ServiceAuth do
   @spec verify(String.t(), String.t(), String.t()) :: {:ok, String.t()} | {:error, term()}
   def verify(token, audience, lxm)
       when is_binary(token) and is_binary(audience) and is_binary(lxm) do
-    with {:ok, header, claims, input, signature} <- Jwt.decode(token),
-         :ok <- check_header(header),
-         :ok <- check_claims(claims, audience, lxm),
-         {:ok, did} <- check_iss(claims),
+    with {:ok, claims, input, signature, did} <- decode_and_check(token, audience, lxm),
          {:ok, document} <- DidResolver.resolve(did),
          {:ok, key} <- atproto_key(document),
          :ok <- check_signature(input, signature, key),
@@ -166,6 +164,44 @@ defmodule Pesque.ServiceAuth do
   end
 
   def verify(_token, _audience, _lxm), do: {:error, :malformed_jwt}
+
+  @doc """
+  Verifies a service auth token issued by an account hosted here.
+
+  The header and claim checks are the same as verify/3, but the signature is
+  checked against the locally stored signing key for a hosted account instead
+  of a DID document. An issuer this server does not host is refused before any
+  key is read or DID resolved, so a did:web account can authenticate with a
+  token it signed without this server fetching its own document.
+
+  Answers `{:ok, did}` for a valid token, or a tagged error. The token is never
+  logged.
+  """
+  @spec verify_hosted(String.t(), String.t(), String.t()) :: {:ok, String.t()} | {:error, term()}
+  def verify_hosted(token, audience, lxm)
+      when is_binary(token) and is_binary(audience) and is_binary(lxm) do
+    with {:ok, claims, input, signature, did} <- decode_and_check(token, audience, lxm),
+         :ok <- check_hosted(did),
+         {:ok, key} <- hosted_key(did),
+         :ok <- check_signature(input, signature, key),
+         :ok <- check_replay(did, claims["jti"], claims["exp"]) do
+      {:ok, did}
+    end
+  end
+
+  def verify_hosted(_token, _audience, _lxm), do: {:error, :malformed_jwt}
+
+  # Structure, header and claims are shared by both verifiers so a hosted
+  # token is held to exactly the same rules as one checked against a DID
+  # document.
+  defp decode_and_check(token, audience, lxm) do
+    with {:ok, header, claims, input, signature} <- Jwt.decode(token),
+         :ok <- check_header(header),
+         :ok <- check_claims(claims, audience, lxm),
+         {:ok, did} <- check_iss(claims) do
+      {:ok, claims, input, signature, did}
+    end
+  end
 
   # The header is validated before any resolution work, so a token that does
   # not claim ES256K cannot make this server fetch a DID. Only ES256K selects
@@ -243,6 +279,32 @@ defmodule Pesque.ServiceAuth do
 
   defp check_iss(%{"iss" => did}) when is_binary(did), do: {:ok, did}
   defp check_iss(_claims), do: {:error, :missing_iss}
+
+  # Accounts.get_user/1 is a local read, so an unknown issuer is refused
+  # without touching the network or a key file.
+  defp check_hosted(did) do
+    case Accounts.get_user(did) do
+      nil -> {:error, :unknown_issuer}
+      _user -> :ok
+    end
+  end
+
+  # A hosted account's key is on this server already. Reading it directly,
+  # rather than ensuring one, keeps verification from minting a key for an
+  # account whose file is missing; such an account cannot sign anything this
+  # server would accept anyway.
+  defp hosted_key(did) do
+    case Keys.load(did) do
+      {:ok, priv} -> decode_private_key(priv)
+      {:error, _reason} -> {:error, :key_unavailable}
+    end
+  end
+
+  defp decode_private_key(priv) do
+    {:ok, Secp256k1.public_from_private(priv)}
+  rescue
+    _error -> {:error, :key_unavailable}
+  end
 
   # The signing key is the verification method whose id ends in #atproto, the
   # fragment the spec reserves for it, whether the id is the full DID or the

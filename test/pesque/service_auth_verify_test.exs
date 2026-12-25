@@ -1,11 +1,15 @@
 defmodule Pesque.ServiceAuthVerifyTest do
-  use ExUnit.Case, async: false
+  use Pesque.DataCase, async: false
 
+  alias Pesque.Accounts.User
   alias Pesque.Base58
+  alias Pesque.Keys
+  alias Pesque.Repo
   alias Pesque.Secp256k1
   alias Pesque.ServiceAuth
 
   @did "did:plc:ewvi7nxzyoun6zhxrhs64oiz"
+  @hosted_did "did:web:hosted.example.com"
   @audience "did:web:pds.example.com"
   @lxm "com.atproto.server.createAccount"
 
@@ -173,6 +177,91 @@ defmodule Pesque.ServiceAuthVerifyTest do
              {:ok, @did}
   end
 
+  describe "verify_hosted/3" do
+    test "a hosted account's token verifies without resolving its DID" do
+      {_user, key} = hosted_account()
+
+      assert ServiceAuth.verify_hosted(
+               token(key.priv, hosted_claims()),
+               @audience,
+               @lxm
+             ) == {:ok, @hosted_did}
+
+      refute_received {:resolved, _}
+    end
+
+    test "an issuer this server does not host is rejected before any resolution", %{priv: priv} do
+      assert ServiceAuth.verify_hosted(token(priv, claims()), @audience, @lxm) ==
+               {:error, :unknown_issuer}
+
+      refute_received {:resolved, _}
+    end
+
+    test "a hosted account's token signed by another key fails" do
+      {_user, _key} = hosted_account()
+      {_other_pub, other_priv} = Secp256k1.generate_keypair()
+
+      assert ServiceAuth.verify_hosted(
+               token(other_priv, hosted_claims()),
+               @audience,
+               @lxm
+             ) == {:error, :invalid_signature}
+    end
+
+    test "a hosted account's token for another audience fails" do
+      {_user, key} = hosted_account()
+
+      other = hosted_claims(%{"aud" => "did:web:other.example.com"})
+
+      assert ServiceAuth.verify_hosted(token(key.priv, other), @audience, @lxm) ==
+               {:error, :aud_mismatch}
+    end
+
+    test "a hosted account's token for another method fails" do
+      {_user, key} = hosted_account()
+
+      other = hosted_claims(%{"lxm" => "com.atproto.sync.getRepo"})
+
+      assert ServiceAuth.verify_hosted(token(key.priv, other), @audience, @lxm) ==
+               {:error, :lxm_mismatch}
+    end
+
+    test "an expired hosted account token fails" do
+      {_user, key} = hosted_account()
+      expired = hosted_claims(%{"exp" => System.system_time(:second) - 1})
+
+      assert ServiceAuth.verify_hosted(token(key.priv, expired), @audience, @lxm) ==
+               {:error, :expired}
+    end
+
+    test "a hosted account token with a future nbf fails" do
+      {_user, key} = hosted_account()
+      future = hosted_claims(%{"nbf" => System.system_time(:second) + 3_600})
+
+      assert ServiceAuth.verify_hosted(token(key.priv, future), @audience, @lxm) ==
+               {:error, :not_yet_valid}
+    end
+
+    test "replaying a hosted account token is refused" do
+      {_user, key} = hosted_account()
+      replay = token(key.priv, hosted_claims())
+
+      assert ServiceAuth.verify_hosted(replay, @audience, @lxm) == {:ok, @hosted_did}
+      assert ServiceAuth.verify_hosted(replay, @audience, @lxm) == {:error, :replayed_jti}
+    end
+
+    test "a hosted account with no signing key is refused" do
+      insert_hosted_user()
+      {_pub, priv} = Secp256k1.generate_keypair()
+
+      assert ServiceAuth.verify_hosted(
+               token(priv, hosted_claims()),
+               @audience,
+               @lxm
+             ) == {:error, :key_unavailable}
+    end
+  end
+
   defp token(priv, claims, header \\ %{"typ" => "JWT", "alg" => "ES256K"}) do
     input = encode(JSON.encode!(header)) <> "." <> encode(JSON.encode!(claims))
     input <> "." <> encode(Secp256k1.sign(priv, input))
@@ -189,6 +278,27 @@ defmodule Pesque.ServiceAuthVerifyTest do
       "iat" => System.system_time(:second),
       "exp" => System.system_time(:second) + 60
     })
+  end
+
+  defp hosted_claims(overrides \\ %{}) do
+    claims(Map.put(overrides, "iss", @hosted_did))
+  end
+
+  defp hosted_account do
+    {:ok, key} = Keys.create_exclusive(@hosted_did)
+    {insert_hosted_user(key.pub_multibase), key}
+  end
+
+  defp insert_hosted_user(pub_multibase \\ "zHosted") do
+    Repo.insert!(
+      User.changeset(%{
+        did: @hosted_did,
+        handle: "hosted.localhost",
+        email: "hosted@localhost",
+        password_hash: "not-a-real-hash",
+        pubkey_multibase: pub_multibase
+      })
+    )
   end
 
   defp document(pub) do

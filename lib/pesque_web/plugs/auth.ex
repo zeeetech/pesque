@@ -3,8 +3,8 @@ defmodule PesqueWeb.Plugs.Auth do
   Requires a valid access token for an account this server hosts, and narrows
   an OAuth token to the permissions it was actually granted.
 
-  Two kinds of token are accepted and both end up in the same three assigns,
-  so nothing downstream knows which one arrived:
+  Two kinds of token are accepted on a normal route and both end up in the
+  same three assigns, so nothing downstream knows which one arrived:
 
     * an OAuth access token, ES256 over the key published in the JWKS, bound
       to a DPoP key, and gated on the grants its scope string computes to
@@ -18,6 +18,15 @@ defmodule PesqueWeb.Plugs.Auth do
   `:client_id` (the token's client id for an OAuth token, `nil` otherwise), so
   route-level code such as the ATProto Spaces surface can tell a client apart
   from a legacy session and check fine-grained `space:` scopes itself.
+
+  A route that also names `service_auth_lxm:` additionally accepts a Bearer
+  user service-auth JWT, an ES256K token signed with the account's own key,
+  for that one lxm. Only a Bearer token whose unverified payload carries an
+  `lxm` claim selects that verifier, and only on such a route; every other
+  route and every DPoP-scheme token behaves exactly as described above. A
+  verified service token skips the OAuth proof and grant checks and is
+  assigned `:auth_kind` `:service_auth`, empty `:grants`, and a `nil`
+  `:client_id`, with the same `:did` and `:current_user` as any other kind.
 
   Which is which is decided by the `alg` in the token's own header rather than
   by trying one verifier and falling back to the other. A fallback would mean
@@ -65,11 +74,13 @@ defmodule PesqueWeb.Plugs.Auth do
   alias Pesque.Accounts.User
   alias Pesque.Blob
   alias Pesque.Entryway.Proxy
+  alias Pesque.Identity
   alias Pesque.OAuth
   alias Pesque.OAuth.Grants
   alias Pesque.OAuth.Jwt
   alias Pesque.OAuth.Permission
   alias Pesque.Secret
+  alias Pesque.ServiceAuth
   alias Pesque.Token
   alias PesqueWeb.OAuth.Proof
   alias PesqueWeb.Xrpc
@@ -102,18 +113,40 @@ defmodule PesqueWeb.Plugs.Auth do
   # A route that names no requirement is a bug, not a default, so it is a
   # compile error: the router evaluates init/1 while compiling pipelines.
   def init(opts) do
-    case Keyword.fetch(opts, :require) do
-      {:ok, require} ->
-        require
+    require =
+      case Keyword.fetch(opts, :require) do
+        {:ok, require} ->
+          require
 
-      :error ->
-        raise ArgumentError,
-              "PesqueWeb.Plugs.Auth needs a :require option naming what the route asks for"
+        :error ->
+          raise ArgumentError,
+                "PesqueWeb.Plugs.Auth needs a :require option naming what the route asks for"
+      end
+
+    service_auth_lxm = Keyword.get(opts, :service_auth_lxm)
+    check_service_auth_lxm!(service_auth_lxm)
+
+    %{require: require, service_auth_lxm: service_auth_lxm}
+  end
+
+  defp check_service_auth_lxm!(nil), do: :ok
+
+  defp check_service_auth_lxm!(lxm) when is_binary(lxm) do
+    if valid_nsid?(lxm) do
+      :ok
+    else
+      raise ArgumentError,
+            "PesqueWeb.Plugs.Auth received a :service_auth_lxm that is not an NSID"
     end
   end
 
-  def call(conn, require) do
-    case authenticate(conn, require) do
+  defp check_service_auth_lxm!(_lxm) do
+    raise ArgumentError,
+          "PesqueWeb.Plugs.Auth received a :service_auth_lxm that is not a string"
+  end
+
+  def call(conn, %{require: _} = opts) do
+    case authenticate(conn, opts) do
       {:ok, conn, user} ->
         conn
         |> assign(:did, user.did)
@@ -129,9 +162,22 @@ defmodule PesqueWeb.Plugs.Auth do
   # Every arm answers {:ok, conn, user} or {:error, reason, conn}, so the caller
   # has one shape to handle and the failed conn is the one carrying whatever
   # the proof check put on it, such as the nonce a client has to retry with.
-  defp authenticate(conn, require) do
-    with {:ok, scheme, token} <- bearer(conn),
-         {:ok, kind, claims} <- verify(scheme, token),
+  defp authenticate(conn, %{require: require, service_auth_lxm: service_auth_lxm}) do
+    case bearer(conn) do
+      {:ok, scheme, token} ->
+        case select(scheme, token, service_auth_lxm) do
+          :access -> authenticate_access(conn, scheme, token, require)
+          {:service_auth, lxm} -> authenticate_service_auth(conn, token, lxm)
+          {:error, reason} -> {:error, reason, conn}
+        end
+
+      {:error, reason} ->
+        {:error, reason, conn}
+    end
+  end
+
+  defp authenticate_access(conn, scheme, token, require) do
+    with {:ok, kind, claims} <- verify(scheme, token),
          {:ok, conn} <- prove(conn, kind, token, claims),
          {:ok, grants} <- authorize(kind, claims, require, conn),
          {:ok, user} <- account(claims) do
@@ -145,6 +191,51 @@ defmodule PesqueWeb.Plugs.Auth do
     else
       {:error, reason, failed} -> {:error, reason, failed}
       {:error, reason} -> {:error, reason, conn}
+    end
+  end
+
+  # A service auth token is selected only on a route that names the lxm it is
+  # for, and only from the Bearer scheme. Reading the unverified `lxm` claim
+  # here picks a verifier, never a permission: the verifier checks the
+  # signature, audience, method and replay before anything is assigned.
+  defp select(:dpop, _token, _service_auth_lxm), do: :access
+  defp select(:bearer, _token, nil), do: :access
+
+  defp select(:bearer, token, service_auth_lxm) do
+    case Jwt.decode(token) do
+      {:ok, _header, claims, _input, _signature} ->
+        if Map.has_key?(claims, "lxm"),
+          do: {:service_auth, service_auth_lxm},
+          else: :access
+
+      {:error, _reason} ->
+        {:error, :rejected_token}
+    end
+  end
+
+  # A verified service auth token is the account's own signature over this
+  # request, so the OAuth proof and grant checks do not apply. The account is
+  # still looked up locally: a signature for a DID this server does not host
+  # has no one behind it.
+  defp authenticate_service_auth(conn, token, lxm) do
+    with {:ok, user} <- hosted_service_auth_user(token, lxm) do
+      conn =
+        conn
+        |> assign(:grants, [])
+        |> assign(:auth_kind, :service_auth)
+        |> assign(:client_id, nil)
+
+      {:ok, conn, user}
+    else
+      {:error, reason} -> {:error, reason, conn}
+    end
+  end
+
+  defp hosted_service_auth_user(token, lxm) do
+    case ServiceAuth.verify_hosted(token, Identity.did(), lxm) do
+      {:ok, did} when is_binary(did) -> account_by_did(did)
+      {:error, _reason} -> {:error, :rejected_token}
+      _other -> {:error, :rejected_token}
     end
   end
 
@@ -429,6 +520,13 @@ defmodule PesqueWeb.Plugs.Auth do
 
   defp account(claims) do
     case Accounts.get_user(claims["sub"]) do
+      %User{} = user -> {:ok, user}
+      _other -> {:error, :unknown_account}
+    end
+  end
+
+  defp account_by_did(did) do
+    case Accounts.get_user(did) do
       %User{} = user -> {:ok, user}
       _other -> {:error, :unknown_account}
     end

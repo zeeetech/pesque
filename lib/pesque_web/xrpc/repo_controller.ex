@@ -6,7 +6,11 @@ defmodule PesqueWeb.Xrpc.RepoController do
   plug PesqueWeb.Plugs.Auth, [require: {:repo, :create}] when action in [:create_record]
   plug PesqueWeb.Plugs.Auth, [require: {:repo, :upsert}] when action in [:put_record]
   plug PesqueWeb.Plugs.Auth, [require: {:repo, :delete}] when action in [:delete_record]
-  plug PesqueWeb.Plugs.Auth, [require: :blob] when action in [:upload_blob]
+
+  plug PesqueWeb.Plugs.Auth,
+       [require: :blob, service_auth_lxm: "com.atproto.repo.uploadBlob"]
+       when action in [:upload_blob]
+
   plug PesqueWeb.Plugs.Auth, [require: :import_repo] when action in [:import_repo]
 
   plug PesqueWeb.Plugs.RateLimit,
