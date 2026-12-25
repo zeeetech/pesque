@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.21.1](https://github.com/zeeetech/pesque/compare/pesque-v1.21.0...pesque-v1.21.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **auth:** accept service auth for video uploads ([8bbc315](https://github.com/zeeetech/pesque/commit/8bbc315730e5b7e96d12c6368b96d5bc12241cf7))
+
 ## [1.21.0](https://github.com/zeeetech/pesque/compare/pesque-v1.20.0...pesque-v1.21.0) (2026-12-23)
 
 
