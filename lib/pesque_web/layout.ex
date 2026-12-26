@@ -74,7 +74,7 @@ defmodule PesqueWeb.Layout do
           <div class="wrap foot-in">
             <div class="legal">
               <span class="k">zeetech</span> / zoey de souza pessanha consultoria em tecnologia da informação ltda<br>
-              <span class="k">cnpj:</span> 51.907.268/0001-42 / <a href="mailto:zoey.spessanha@zeetech.io">zoey.spessanha@zeetech.io</a> / <a href="https://zeetech.io">zeetech.io</a>
+              <span class="k">cnpj:</span> 51.907.268/0001-42 / <a href="mailto:zoey@zeetech.io">zoey@zeetech.io</a> / <a href="https://zeetech.io">zeetech.io</a>
             </div>
             <p class="copy">© #{year} zeetech / pesque v#{escape(Pesque.version())}</p>
           </div>
