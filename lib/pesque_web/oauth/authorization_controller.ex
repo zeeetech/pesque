@@ -59,6 +59,7 @@ defmodule PesqueWeb.OAuth.AuthorizationController do
       checked
       |> Errors.no_store()
       |> Proof.with_nonce()
+      |> put_status(:created)
       |> json(%{"request_uri" => request_uri, "expires_in" => expires_in})
     else
       {:error, reason, failed} -> Errors.render(failed, reason)

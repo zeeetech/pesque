@@ -503,7 +503,7 @@ defmodule PesqueWeb.OAuth.FlowTest do
       client = Client.client_id(scope: "atproto")
       params = base_params() |> Map.put("scope", "atproto") |> Map.put("client_id", client)
       nonce = Client.nonce_from(Client.par_rejected(ctx.key, params))
-      assert Client.form_par(ctx.key, params, nonce).status == 200
+      assert Client.form_par(ctx.key, params, nonce).status == 201
     end
 
     test "unsupported scopes from clients like Kimbia or Tangled are dropped at PAR", ctx do

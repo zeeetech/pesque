@@ -75,7 +75,7 @@ defmodule PesqueWeb.OAuth.DPoPTest do
     test "the nonce the server handed out is accepted", ctx do
       nonce = Client.nonce_from(post_par(ctx.key, params(), nil))
 
-      assert Client.form_par(ctx.key, params(), nonce).status == 200
+      assert Client.form_par(ctx.key, params(), nonce).status == 201
     end
 
     test "the server nonce is not something a client could have guessed", _ctx do
@@ -161,8 +161,8 @@ defmodule PesqueWeb.OAuth.DPoPTest do
           overrides: %{"jti" => jti}
         )
 
-      assert post_par(ctx.key, params(), ctx.nonce, proof: first).status == 200
-      assert post_par(other, params(), ctx.nonce, proof: second).status == 200
+      assert post_par(ctx.key, params(), ctx.nonce, proof: first).status == 201
+      assert post_par(other, params(), ctx.nonce, proof: second).status == 201
 
       replay =
         Client.proof(ctx.key, "POST", "/oauth/par",

@@ -159,42 +159,42 @@ msgstr ""
 msgid "what is atproto?"
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:293
+#: lib/pesque_web/oauth/authorization_controller.ex:294
 #, elixir-autogen, elixir-format
 msgid "Authorize"
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:294
+#: lib/pesque_web/oauth/authorization_controller.ex:295
 #, elixir-autogen, elixir-format
 msgid "Cancel"
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:285
+#: lib/pesque_web/oauth/authorization_controller.ex:286
 #, elixir-autogen, elixir-format
 msgid "Handle or email"
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:289
+#: lib/pesque_web/oauth/authorization_controller.ex:290
 #, elixir-autogen, elixir-format
 msgid "Password"
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:268
+#: lib/pesque_web/oauth/authorization_controller.ex:269
 #, elixir-autogen, elixir-format
 msgid "This application is asking to act as you with these scopes:"
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:477
+#: lib/pesque_web/oauth/authorization_controller.ex:478
 #, elixir-autogen, elixir-format
 msgid "What this set grants"
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:267
+#: lib/pesque_web/oauth/authorization_controller.ex:268
 #, elixir-autogen, elixir-format
 msgid "authorize"
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:236
+#: lib/pesque_web/oauth/authorization_controller.ex:237
 #, elixir-autogen, elixir-format
 msgid "sign in to authorize"
 msgstr ""
@@ -1057,21 +1057,21 @@ msgstr ""
 msgid "under multi a handle is %{domain} or looks like <name>.%{domain}"
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:378
+#: lib/pesque_web/oauth/authorization_controller.ex:379
 #, elixir-autogen, elixir-format
 msgid "Repository records (%{count} permission)"
 msgid_plural "Repository records (%{count} permissions)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:405
+#: lib/pesque_web/oauth/authorization_controller.ex:406
 #, elixir-autogen, elixir-format
 msgid "Service calls on %{aud} (%{count} permission)"
 msgid_plural "Service calls on %{aud} (%{count} permissions)"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:396
+#: lib/pesque_web/oauth/authorization_controller.ex:397
 #, elixir-autogen, elixir-format
 msgid "Service calls on any service (%{count} permission)"
 msgid_plural "Service calls on any service (%{count} permissions)"
@@ -1089,7 +1089,7 @@ msgstr[1] ""
 msgid "// account"
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:102
+#: lib/pesque_web/oauth/authorization_controller.ex:103
 #, elixir-autogen, elixir-format
 msgid "Invalid handle, email, or password. Check your credentials and try again."
 msgstr ""
@@ -1099,22 +1099,22 @@ msgstr ""
 msgid "Personal data server on the atproto network, hosted at %{hostname}."
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:214
+#: lib/pesque_web/oauth/authorization_controller.ex:215
 #, elixir-autogen, elixir-format
 msgid "This sign-in link is not valid. Go back to the app and start signing in again."
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:227
+#: lib/pesque_web/oauth/authorization_controller.ex:228
 #, elixir-autogen, elixir-format
 msgid "This sign-in request could not be completed. Go back to the app and try again."
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:218
+#: lib/pesque_web/oauth/authorization_controller.ex:219
 #, elixir-autogen, elixir-format
 msgid "This sign-in request has expired. Go back to the app and start signing in again."
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:222
+#: lib/pesque_web/oauth/authorization_controller.ex:223
 #, elixir-autogen, elixir-format
 msgid "This sign-in request was already used. Go back to the app and start signing in again."
 msgstr ""
@@ -1136,7 +1136,7 @@ msgstr ""
 msgid "atproto account %{handle} hosted on %{hostname}."
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:271
+#: lib/pesque_web/oauth/authorization_controller.ex:272
 #, elixir-autogen, elixir-format
 msgid "client"
 msgstr ""
@@ -1276,7 +1276,7 @@ msgstr ""
 msgid "the passwords did not match"
 msgstr ""
 
-#: lib/pesque_web/oauth/authorization_controller.ex:387
+#: lib/pesque_web/oauth/authorization_controller.ex:388
 #, elixir-autogen, elixir-format
 msgid "Spaces (%{count} permission)"
 msgid_plural "Spaces (%{count} permissions)"
