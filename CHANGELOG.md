@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.22.1](https://github.com/zeeetech/pesque/compare/pesque-v1.22.0...pesque-v1.22.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* success PAR should answer http 201, not 200 ([66e05ad](https://github.com/zeeetech/pesque/commit/66e05adf8ab3907bf9d8a4239649342d9d14cbd1))
+
 ## [1.22.0](https://github.com/zeeetech/pesque/compare/pesque-v1.21.1...pesque-v1.22.0) (2026-12-25)
 
 
