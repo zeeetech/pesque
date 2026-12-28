@@ -45,6 +45,7 @@ defmodule Pesque.Config do
           smtp_port: integer,
           smtp_username: String.t() | nil,
           smtp_password: String.t() | nil,
+          smtp_password_file: String.t() | nil,
           smtp_tls: :starttls | :tls | :never
         }
 
@@ -87,7 +88,7 @@ defmodule Pesque.Config do
   @required ~w(url_scheme hostname port data_dir)a
 
   @fields ~w(mode handle_domain handle_domains registration crawler plc_directory lexicon_aggregator blob_upload_limit repo_import_limit sync_blocks_limit firehose_replay_limit firehose_pending_frame_limit firehose_pending_byte_limit firehose_connection_rate_limit firehose_ip_connection_limit firehose_global_connection_limit proxy_timeout proxy_response_limit admin_dids privacy_policy_url terms_of_service_url trusted_proxies)a ++
-            ~w(email_delivery email_from smtp_host smtp_port smtp_username smtp_password smtp_tls)a ++
+            ~w(email_delivery email_from smtp_host smtp_port smtp_username smtp_password smtp_password_file smtp_tls)a ++
             @required
 
   @keys Enum.map(@fields, &to_string/1)
@@ -125,6 +126,7 @@ defmodule Pesque.Config do
     field :smtp_port, :integer, default: 587
     field :smtp_username, :string
     field :smtp_password, :string
+    field :smtp_password_file, :string
     field :smtp_tls, Ecto.Enum, values: ~w(starttls tls never)a, default: :starttls
   end
 
@@ -250,6 +252,7 @@ defmodule Pesque.Config do
       smtp_host: settings.smtp_host,
       smtp_port: settings.smtp_port,
       smtp_username: settings.smtp_username,
+      smtp_password_file: settings.smtp_password_file,
       smtp_tls: settings.smtp_tls
     ]
   end
@@ -267,7 +270,10 @@ defmodule Pesque.Config do
 
     case apply_action(changeset, :insert) do
       {:ok, settings} ->
-        {:ok, settings}
+        case load_smtp_password(settings) do
+          {:ok, settings} -> {:ok, settings}
+          {:error, errors} -> {:error, with_lines(errors, file)}
+        end
 
       {:error, changeset} ->
         errors =
@@ -305,6 +311,30 @@ defmodule Pesque.Config do
       end
     end)
   end
+
+  defp load_smtp_password(%{smtp_password: password, smtp_password_file: path})
+       when is_binary(password) and is_binary(path) do
+    {:error, %{smtp_password_file: "cannot be combined with smtp_password"}}
+  end
+
+  defp load_smtp_password(%__MODULE__{smtp_password_file: path} = settings)
+       when is_binary(path) do
+    case File.read(path) do
+      {:ok, contents} ->
+        password = contents |> String.trim_trailing("\n") |> String.trim_trailing("\r")
+
+        if password == "" do
+          {:error, %{smtp_password_file: "must contain a password"}}
+        else
+          {:ok, %{settings | smtp_password: password}}
+        end
+
+      {:error, reason} ->
+        {:error, %{smtp_password_file: "could not be read: #{:file.format_error(reason)}"}}
+    end
+  end
+
+  defp load_smtp_password(settings), do: {:ok, settings}
 
   defp pesque_config(settings) do
     [

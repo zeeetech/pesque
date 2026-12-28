@@ -23,6 +23,7 @@
           mode = "multi";
           handleDomains = ["example.com" "example.net"];
           settings.blob_upload_limit = "104857600";
+          smtpPasswordFile = "/run/secrets/pesque-smtp-password";
         };
       }
     ];
@@ -44,6 +45,7 @@ in {
   assert container.ports == ["127.0.0.1:4000:4000"];
   assert builtins.elem "/var/lib/pesque:/data" container.volumes;
   assert builtins.elem "/var/lib/pesque/backups:/backups" container.volumes;
+  assert builtins.elem "/run/secrets/pesque-smtp-password:/run/pesque/smtp-password:ro" container.volumes;
   assert !(container.environment ? PDS_DATA_DIR);
   assert !(container.environment ? PDS_SERVE);
   assert config.users.users.pesque.uid == 33333;

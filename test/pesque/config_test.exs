@@ -502,6 +502,50 @@ defmodule Pesque.ConfigTest do
       refute settings[Pesque.Mailer][:ssl]
     end
 
+    test "reads the SMTP password from a file without displaying it" do
+      password = secret(" smtp-secret\n")
+
+      path =
+        file("""
+        url_scheme = https
+        hostname = pds.example.com
+        port = 4000
+        data_dir = /data
+        email_delivery = smtp
+        email_from = pds@example.com
+        smtp_host = smtp.example.com
+        smtp_username = pds@example.com
+        smtp_password_file = #{password}
+        """)
+
+      assert {:ok, effective} = Config.effective(path)
+      settings = Config.source_config!(path)
+
+      assert settings[Pesque.Mailer][:password] == " smtp-secret"
+      refute Keyword.has_key?(Config.settings(effective), :smtp_password)
+      refute inspect(Config.settings(effective)) =~ "smtp-secret"
+    end
+
+    test "rejects duplicate, missing and empty SMTP password sources" do
+      empty = secret("")
+
+      for extra <- [
+            "smtp_password = one\nsmtp_password_file = #{secret("two")}\n",
+            "smtp_password_file = /definitely/missing/pesque-password\n",
+            "smtp_password_file = #{empty}\n"
+          ] do
+        path =
+          file(
+            "url_scheme = https\nhostname = pds.example.com\nport = 4000\ndata_dir = /data\n" <>
+              "email_delivery = smtp\nemail_from = pds@example.com\nsmtp_host = smtp.example.com\n" <>
+              extra
+          )
+
+        assert {:error, errors} = Config.effective(path)
+        assert Map.has_key?(errors, :smtp_password_file)
+      end
+    end
+
     test "SMTP requires a sender and relay and refuses unsafe TLS" do
       for extra <- [
             "email_delivery = smtp\n",
@@ -551,4 +595,11 @@ defmodule Pesque.ConfigTest do
   end
 
   defp unique, do: System.unique_integer([:positive])
+
+  defp secret(text) do
+    path = Path.join(System.tmp_dir!(), "pesque-secret-#{unique()}")
+    File.write!(path, text)
+    on_exit(fn -> File.rm(path) end)
+    path
+  end
 end

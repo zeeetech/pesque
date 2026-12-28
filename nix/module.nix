@@ -29,6 +29,7 @@
     ++ optional (cfg.handleDomain != null && cfg.handleDomains == []) "handle_domain = ${cfg.handleDomain}"
     ++ optional (cfg.handleDomains != []) "handle_domains = ${concatStringsSep "," cfg.handleDomains}"
     ++ optional (cfg.crawler != []) "crawler = ${concatStringsSep "," cfg.crawler}"
+    ++ optional (cfg.smtpPasswordFile != null) "smtp_password_file = /run/pesque/smtp-password"
     ++ mapAttrsToList (key: value: "${key} = ${value}") cfg.settings;
 
   confFile = pkgs.writeText "pesque.conf" (concatStringsSep "\n" confLines + "\n");
@@ -43,6 +44,7 @@
     "handle_domains"
     "registration"
     "crawler"
+    "smtp_password_file"
   ];
   collisions = builtins.filter (key: builtins.hasAttr key cfg.settings) deploymentKeys;
 
@@ -165,6 +167,18 @@ in {
       '';
     };
 
+    smtpPasswordFile = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      example = "/run/secrets/pesque-smtp-password";
+      description = ''
+        Runtime path to a file containing only the SMTP password. The file is
+        mounted read-only into the container. Unlike smtp_password in settings,
+        this keeps the secret out of the Nix store. Use a sops-nix secret owned
+        by the pesque user with mode 0400.
+      '';
+    };
+
     backupDir = mkOption {
       type = types.path;
       default = "${container.dataDir}/backups";
@@ -182,7 +196,8 @@ in {
         volumes = [
           "${confFile}:/data/pesque.conf:ro"
           "${cfg.backupDir}:/backups"
-        ];
+        ] ++ optional (cfg.smtpPasswordFile != null)
+          "${cfg.smtpPasswordFile}:/run/pesque/smtp-password:ro";
       };
     }
     (mkIf container.enable {
@@ -198,6 +213,10 @@ in {
         {
           assertion = cfg.handleDomain == null || cfg.handleDomains == [];
           message = "services.pesque.handleDomain and handleDomains are mutually exclusive.";
+        }
+        {
+          assertion = !(builtins.hasAttr "smtp_password" cfg.settings);
+          message = "services.pesque.settings.smtp_password would enter the Nix store; use services.pesque.smtpPasswordFile.";
         }
       ];
 

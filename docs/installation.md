@@ -116,6 +116,33 @@ The flake module runs the same pinned image under systemd, generates `pesque.con
 
 Set an explicit image tag or digest; `latest` is refused. `scheme`, `hostname`, `mode`, `handleDomains`, `registration` and `crawler` become configuration keys; `handleDomain` remains available for one domain. `settings` passes other Pesque settings through, including limits, legal links, `admin_dids` and `trusted_proxies`. Set `crawler` to relay base URLs to announce the server at boot. Run `sudo pesque doctor` as a federation preflight.
 
+For SMTP on NixOS, put the non-secret relay settings in `settings` and pass a
+sops-nix runtime path through `smtpPasswordFile`. Do not use
+`settings.smtp_password`: module-owned configuration is stored in the Nix
+store, and the module rejects that key.
+
+```nix
+sops.secrets."pesque/smtp-password" = {
+  owner = "pesque";
+  group = "pesque";
+  mode = "0400";
+};
+
+services.pesque = {
+  smtpPasswordFile = config.sops.secrets."pesque/smtp-password".path;
+  settings = {
+    email_delivery = "smtp";
+    email_from = "pds@example.com";
+    smtp_host = "smtp.example.com";
+    smtp_username = "pds@example.com";
+  };
+};
+```
+
+The secret file should contain only the password, optionally followed by a
+newline. It is mounted read-only at `/run/pesque/smtp-password` in the
+container.
+
 `sudo pesque health` checks the Docker health status of the running container.
 `sudo pesque crawl --json` asks every configured relay to crawl the server.
 
@@ -226,12 +253,14 @@ data_dir = /data
 | `smtp_port` | `587` | SMTP relay port |
 | `smtp_username` | empty | Optional SMTP authentication username |
 | `smtp_password` | empty | Optional SMTP authentication password |
+| `smtp_password_file` | empty | Runtime file containing only the password; mutually exclusive with `smtp_password` |
 | `smtp_tls` | `starttls` | `starttls` or `tls`; certificate verification is required |
 
 For direct delivery, configure `email_delivery = smtp`, `email_from` and the
 relay settings. `starttls` requires an encrypted, verified connection rather
 than silently falling back to plaintext; `tls` uses implicit TLS. Protect the
-configuration file when it contains `smtp_password`. SMTP delivery is
+configuration file when it contains `smtp_password`; prefer
+`smtp_password_file` for a secret mounted at runtime. SMTP delivery is
 synchronous: authenticated token requests fail rather than claiming success
 when the relay refuses a message. Anonymous password-reset responses do not
 reveal whether an address has an account.
