@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.23.0](https://github.com/zeeetech/pesque/compare/pesque-v1.22.1...pesque-v1.23.0) (2026-12-28)
+
+
+### Features
+
+* add SMTP delivery and email 2FA support ([1024d8a](https://github.com/zeeetech/pesque/commit/1024d8a67c18c955b52b9c38c332e1fd147a4243))
+* support SMTP password files on NixOS ([2f049b6](https://github.com/zeeetech/pesque/commit/2f049b623663d06449db192e67382eff0f25e6f0))
+
 ## [1.22.1](https://github.com/zeeetech/pesque/compare/pesque-v1.22.0...pesque-v1.22.1) (2026-12-26)
 
 
