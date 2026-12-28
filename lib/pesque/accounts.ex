@@ -188,11 +188,9 @@ defmodule Pesque.Accounts do
   @doc """
   Issues the single-use code `confirm_email/3` spends.
 
-  The lexicon emails this code to the account holder. There is no mail here and
-  no email dependency, so the code goes to the operator instead: it is logged
-  (the `token` metadata, info level) and mintable again through
-  `pesque account token --purpose email`. A self-hosted PDS's account holder
-  is its operator, which is the assumption the email flow stood on.
+  Configured delivery emails this code to the account holder or leaves it for
+  the operator. It is also mintable through
+  `pesque account token --purpose email`.
 
   The token is stored hashed, expires in 15 minutes, and is single use. Answers
   `{:ok, %{token:, expires_at:}}` or `{:error, reason}`.
@@ -239,15 +237,15 @@ defmodule Pesque.Accounts do
   same cross-namespace rule createAccount enforces. Answers `{:ok, user}` or
   `{:error, reason}`.
   """
-  defdelegate update_email(arg1, arg2, arg3), to: Users
+  defdelegate update_email(arg1, arg2, arg3, arg4 \\ nil), to: Users
 
   @doc """
   Issues the single-use code `reset_password_with_token/2` spends.
 
   The requester is anonymous, so a miss is answered with :ok rather than an
   error: telling a stranger whether an address has an account here would be the
-  enumeration the silent request exists to avoid. On a hit the code is logged
-  and mintable through `pesque account token --purpose password-reset`; it is
+  enumeration the silent request exists to avoid. On a hit configured delivery
+  carries the code, mintable through `pesque account token --purpose password-reset`; it is
   never answered in the body, because that body goes to the requester.
 
   A `%User{}` issues for that account directly, which is how the CLI verb mints
@@ -334,7 +332,7 @@ defmodule Pesque.Accounts do
   OAuth authorize page deliberately keeps verify_login/2, because an app
   password approving an OAuth request is the app-password reduction undone.
   """
-  defdelegate verify_session_credentials(arg1, arg2), to: Sessions
+  defdelegate verify_session_credentials(arg1, arg2, arg3 \\ nil), to: Sessions
 
   @doc """
   Creates a named app password. The password is answered once, in this result,

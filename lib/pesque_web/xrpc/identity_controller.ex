@@ -19,6 +19,14 @@ defmodule PesqueWeb.Xrpc.IdentityController do
             ]
 
   plug PesqueWeb.Plugs.RateLimit,
+       [bucket: :email_delivery, limit: 3, window: 900_000]
+       when action in [:request_plc_operation_signature]
+
+  plug PesqueWeb.Plugs.RateLimit,
+       [bucket: :email_cooldown, limit: 1, window: 60_000]
+       when action in [:request_plc_operation_signature]
+
+  plug PesqueWeb.Plugs.RateLimit,
        [bucket: :write, limit: 600, window: 300_000, scope: :account]
        when action in [
               :update_handle,
@@ -119,10 +127,9 @@ defmodule PesqueWeb.Xrpc.IdentityController do
     Xrpc.error(conn, 400, "InvalidRequest", "missing required param: operation")
   end
 
-  # The lexicon says the code reaches the account holder by email. There is no
-  # mail here and no email dependency: on a self-hosted PDS the account holder
-  # is the operator, so the code is logged for them and mintable again through
-  # `pesque account token --purpose plc`. Unlike the deletion token it is not answered in
+  # Configured delivery carries the code to the account holder or operator;
+  # it is also mintable through `pesque account token --purpose plc`.
+  # Unlike the deletion token it is not answered in
   # the body, since nothing on the server waits on it and the operator reads it
   # where they already work. The lexicon declares no output, so the answer is
   # the empty object.

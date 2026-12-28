@@ -59,6 +59,11 @@ config :phoenix, :json_library, JSON
 
 config :ecto_sqlite3, :json_library, JSON
 
+# Swoosh only needs its HTTP API client for provider adapters. Pesque sends
+# through SMTP or the test adapter, so selecting the optional client would
+# require hackney without ever using it.
+config :swoosh, :api_client, false
+
 if config_env() != :prod do
   import_config "#{config_env()}.exs"
 end

@@ -195,10 +195,12 @@ defmodule PesqueWeb.Xrpc.Errors do
   def to_xrpc(:token_failed),
     do: {500, "InternalServerError", "a single-use token could not be issued"}
 
+  def to_xrpc(:email_not_sent),
+    do: {502, "EmailNotSent", "the account token email could not be sent"}
+
   # confirmEmail and resetPassword both spend a code the request endpoint
-  # issued. The code has to reach the account holder, and there is no mail here,
-  # so it is logged and mintable through the CLI; these are the refusals of the
-  # two flows' own shapes.
+  # issued. Configured delivery carries it to the account holder, with the CLI
+  # as operator fallback; these are the refusals of the two flows' own shapes.
   def to_xrpc(:invalid_email),
     do: {400, "InvalidEmail", "the email does not match the account it confirms"}
 
@@ -206,6 +208,15 @@ defmodule PesqueWeb.Xrpc.Errors do
   # a missing one rather than a wrong one: the caller skipped requestEmailUpdate.
   def to_xrpc(:token_required),
     do: {400, "TokenRequired", "a token from requestEmailUpdate is required"}
+
+  def to_xrpc(:email_auth_factor_requires_verified_email),
+    do: {400, "InvalidRequest", "Please change and verify your email before enabling OTP"}
+
+  def to_xrpc(:invalid_email_auth_factor),
+    do: {400, "InvalidRequest", "emailAuthFactor must be a boolean"}
+
+  def to_xrpc(:auth_factor_required),
+    do: {401, "AuthFactorTokenRequired", "an email authentication factor token is required"}
 
   # A did:plc account moving out needs this server to sign the operation, and
   # the signature is gated on the code requestPlcOperationSignature issued.

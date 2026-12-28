@@ -4,6 +4,7 @@ defmodule Pesque.Accounts.Users do
   import Ecto.Query
 
   alias Pesque.Accounts.AppPassword
+  alias Pesque.Accounts.Delivery
   alias Pesque.Accounts.Invites
   alias Pesque.Accounts.RefreshToken
   alias Pesque.Accounts.Token
@@ -435,32 +436,129 @@ defmodule Pesque.Accounts.Users do
          do: {:ok, Map.put(issued, :token_required, true)}
   end
 
-  def update_email(%User{} = user, email, token) do
+  def update_email(user, email, token, email_auth_factor \\ nil)
+
+  # The official client enables the email factor by sending the current,
+  # already-confirmed address with emailAuthFactor: true. That is not an email
+  # change, so it needs no update token and must leave the confirmation alone.
+
+  def update_email(%User{} = user, email, _token, true) do
+    with :ok <- check_email(email),
+         :ok <- check_email_auth_factor_enable(user, email),
+         {:ok, updated} <- enable_email_auth_factor(user, email) do
+      Logger.info("email auth factor enabled", did: updated.did)
+      {:ok, updated}
+    end
+  end
+
+  # Disabling the factor is a security-relevant write for a confirmed address,
+  # so it follows the same token requirement as moving the address. The same
+  # confirmed address keeps its confirmation; only the factor changes.
+
+  def update_email(%User{} = user, email, token, false) do
     with :ok <- check_email(email),
          :ok <- check_email_change(user, email),
          {:ok, requirement} <- update_email_requirement(user, token) do
-      result =
-        Repo.transaction(fn ->
-          with :ok <- spend_update_token(requirement) do
-            case User.email_changeset(user, email) |> Repo.update() do
-              {:ok, updated} -> updated
-              {:error, changeset} -> Repo.rollback(email_change_error(changeset))
-            end
-          else
-            :invalid_token -> Repo.rollback(:invalid_token)
-          end
-        end)
-
-      case result do
-        {:ok, updated} ->
-          Logger.info("email updated", did: updated.did)
-          {:ok, updated}
-
-        {:error, reason} ->
-          {:error, reason}
-      end
+      write_email_update(user, email, requirement, false)
     end
   end
+
+  def update_email(%User{} = user, email, token, nil) do
+    with :ok <- check_email(email),
+         :ok <- check_email_change(user, email),
+         {:ok, requirement} <- update_email_requirement(user, token) do
+      write_email_update(user, email, requirement, nil)
+    end
+  end
+
+  def update_email(%User{}, _email, _token, _email_auth_factor) do
+    {:error, :invalid_email_auth_factor}
+  end
+
+  defp write_email_update(%User{} = user, email, requirement, false) do
+    if email == user.email do
+      write_email_auth_factor_with_token(user, false, requirement)
+    else
+      write_email_change(user, email, requirement)
+    end
+  end
+
+  defp write_email_update(%User{} = user, email, requirement, nil) do
+    write_email_change(user, email, requirement)
+  end
+
+  defp write_email_change(%User{} = user, email, requirement) do
+    result =
+      Repo.transaction(fn ->
+        with :ok <- spend_update_token(requirement) do
+          case User.email_changeset(user, email) |> Repo.update() do
+            {:ok, updated} -> updated
+            {:error, changeset} -> Repo.rollback(email_change_error(changeset))
+          end
+        else
+          :invalid_token -> Repo.rollback(:invalid_token)
+        end
+      end)
+
+    case result do
+      {:ok, updated} ->
+        Logger.info("email updated", did: updated.did)
+        {:ok, updated}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp write_email_auth_factor_with_token(%User{} = user, false, requirement) do
+    result =
+      Repo.transaction(fn ->
+        with :ok <- spend_update_token(requirement) do
+          case User.email_auth_factor_changeset(user, false) |> Repo.update() do
+            {:ok, updated} -> updated
+            {:error, _changeset} -> Repo.rollback(:account_not_updated)
+          end
+        else
+          :invalid_token -> Repo.rollback(:invalid_token)
+        end
+      end)
+
+    case result do
+      {:ok, updated} ->
+        Logger.info("email auth factor disabled", did: updated.did)
+        {:ok, updated}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  # The guard and write are one statement: a concurrent email change cannot
+  # slip between them and leave the new, unconfirmed address requiring 2FA.
+  defp enable_email_auth_factor(%User{} = user, email) do
+    now = DateTime.truncate(DateTime.utc_now(), :second)
+
+    {count, _} =
+      from(u in User,
+        where: u.did == ^user.did and u.email == ^email and not is_nil(u.email_confirmed_at)
+      )
+      |> Repo.update_all(set: [email_auth_factor: true, updated_at: now])
+
+    case count do
+      1 -> {:ok, get_user(user.did)}
+      0 -> {:error, :email_auth_factor_requires_verified_email}
+    end
+  end
+
+  defp check_email_auth_factor_enable(
+         %User{email: email, email_confirmed_at: confirmed_at},
+         email
+       )
+       when not is_nil(confirmed_at),
+       do: :ok
+
+  defp check_email_auth_factor_enable(_user, _email),
+    do: {:error, :email_auth_factor_requires_verified_email}
 
   # A confirmed address means the request must carry a code minted to it; an
   # unconfirmed one needs none. `nil` is the "no code" the transaction spends
@@ -519,18 +617,10 @@ defmodule Pesque.Accounts.Users do
     end
   end
 
-  defp issue_password_reset(%User{did: did}) do
+  defp issue_password_reset(%User{did: did} = user) do
     case Tokens.issue(:reset_password, did, @email_token_ttl_seconds) do
-      {:ok, %{token: token} = issued} ->
-        metadata =
-          if Application.get_env(:pesque, :log_tokens, false) do
-            [did: did, token: token]
-          else
-            [did: did]
-          end
-
-        Logger.info("password reset token issued", metadata)
-        {:ok, issued}
+      {:ok, issued} ->
+        Delivery.deliver(user, :reset_password, issued)
 
       {:error, _reason} ->
         {:error, :token_failed}
@@ -541,18 +631,10 @@ defmodule Pesque.Accounts.Users do
   # account's current address, which is what both confirmEmail and updateEmail
   # prove control of.
 
-  defp issue_email_token(%User{did: did, email: email}) do
+  defp issue_email_token(%User{did: did, email: email} = user) do
     case Tokens.issue(:email, did, @email_token_ttl_seconds, email) do
-      {:ok, %{token: token} = issued} ->
-        metadata =
-          if Application.get_env(:pesque, :log_tokens, false) do
-            [did: did, token: token]
-          else
-            [did: did]
-          end
-
-        Logger.info("email token issued", metadata)
-        {:ok, issued}
+      {:ok, issued} ->
+        Delivery.deliver(user, :email, issued)
 
       {:error, _reason} ->
         {:error, :token_failed}

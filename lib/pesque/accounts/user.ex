@@ -18,6 +18,7 @@ defmodule Pesque.Accounts.User do
     field :email, :string
     field :password_hash, :string
     field :email_confirmed_at, :utc_datetime
+    field :email_auth_factor, :boolean, default: false
 
     # The signed PLC operation for a did:plc account. NULL for every did:web
     # account, which has no operation log.
@@ -103,11 +104,17 @@ defmodule Pesque.Accounts.User do
   # A new email writes the address and clears the confirmation in one step: the
   # old address was proven and the new one is not, so the timestamp cannot
   # carry over. The unique constraint lets the caller answer a taken address as
-  # :email_taken rather than as a generic failure.
+  # :email_taken rather than as a generic failure. Moving the address also
+  # disables the email factor: it was enabled for the address being replaced.
   def email_changeset(%__MODULE__{} = row, email) do
     row
     |> change(email: email)
     |> force_change(:email_confirmed_at, nil)
+    |> force_change(:email_auth_factor, false)
     |> unique_constraint(:email)
+  end
+
+  def email_auth_factor_changeset(%__MODULE__{} = row, enabled) when is_boolean(enabled) do
+    change(row, email_auth_factor: enabled)
   end
 end

@@ -466,6 +466,58 @@ defmodule Pesque.ConfigTest do
     end
   end
 
+  describe "email delivery" do
+    test "defaults to operator-delivered tokens" do
+      settings = Config.source_config!(file())
+
+      assert settings[:email_delivery] == :log
+    end
+
+    test "configures a verified STARTTLS SMTP relay" do
+      path =
+        file("""
+        url_scheme = https
+        hostname = pds.example.com
+        port = 4000
+        data_dir = /data
+        email_delivery = smtp
+        email_from = pds@example.com
+        smtp_host = smtp.example.com
+        smtp_port = 587
+        smtp_username = pds@example.com
+        smtp_password = secret
+        smtp_tls = starttls
+        """)
+
+      settings = Config.source_config!(path)
+
+      assert settings[:email_delivery] == :smtp
+      assert settings[:email_from] == "pds@example.com"
+      assert settings[Pesque.Mailer][:adapter] == Swoosh.Adapters.SMTP
+      assert settings[Pesque.Mailer][:relay] == "smtp.example.com"
+      assert settings[Pesque.Mailer][:port] == 587
+      assert settings[Pesque.Mailer][:username] == "pds@example.com"
+      assert settings[Pesque.Mailer][:password] == "secret"
+      assert settings[Pesque.Mailer][:tls] == :always
+      refute settings[Pesque.Mailer][:ssl]
+    end
+
+    test "SMTP requires a sender and relay and refuses unsafe TLS" do
+      for extra <- [
+            "email_delivery = smtp\n",
+            "email_delivery = smtp\nemail_from = pds@example.com\nsmtp_host = smtp.example.com\nsmtp_tls = never\n"
+          ] do
+        path =
+          file(
+            "url_scheme = https\nhostname = pds.example.com\nport = 4000\ndata_dir = /data\n" <>
+              extra
+          )
+
+        assert {:error, _errors} = Config.effective(path)
+      end
+    end
+  end
+
   describe "init/1" do
     test "carries the PDS_CONFIG lookup into the boot" do
       assert Config.init({:system, "PDS_CONFIG"}) == {:system, "PDS_CONFIG"}

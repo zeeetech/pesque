@@ -38,13 +38,23 @@ defmodule Pesque.Config do
           admin_dids: list(String.t()) | nil,
           privacy_policy_url: URI.t() | nil,
           terms_of_service_url: URI.t() | nil,
-          trusted_proxies: list(__MODULE__.TrustedProxy.entry())
+          trusted_proxies: list(__MODULE__.TrustedProxy.entry()),
+          email_delivery: :log | :smtp,
+          email_from: String.t() | nil,
+          smtp_host: String.t() | nil,
+          smtp_port: integer,
+          smtp_username: String.t() | nil,
+          smtp_password: String.t() | nil,
+          smtp_tls: :starttls | :tls | :never
         }
 
   @port_expectation "must be an integer between 1 and 65535"
   @host_expectation "is invalid"
+  @email_expectation "must be an email address"
   @lexicon_expectation "must be an https URL or empty"
   @default_trusted_proxies [{127, 0, 0, 1}, {0, 0, 0, 0, 0, 0, 0, 1}]
+  @smtp_timeout 15_000
+  @tls_versions [:"tlsv1.2", :"tlsv1.3"]
 
   @template """
   # pesque configuration. Full reference: docs/installation.md#configuration
@@ -77,6 +87,7 @@ defmodule Pesque.Config do
   @required ~w(url_scheme hostname port data_dir)a
 
   @fields ~w(mode handle_domain handle_domains registration crawler plc_directory lexicon_aggregator blob_upload_limit repo_import_limit sync_blocks_limit firehose_replay_limit firehose_pending_frame_limit firehose_pending_byte_limit firehose_connection_rate_limit firehose_ip_connection_limit firehose_global_connection_limit proxy_timeout proxy_response_limit admin_dids privacy_policy_url terms_of_service_url trusted_proxies)a ++
+            ~w(email_delivery email_from smtp_host smtp_port smtp_username smtp_password smtp_tls)a ++
             @required
 
   @keys Enum.map(@fields, &to_string/1)
@@ -108,6 +119,13 @@ defmodule Pesque.Config do
     field :privacy_policy_url, __MODULE__.URI
     field :terms_of_service_url, __MODULE__.URI
     field :trusted_proxies, {:array, __MODULE__.TrustedProxy}, default: @default_trusted_proxies
+    field :email_delivery, Ecto.Enum, values: ~w(log smtp)a, default: :log
+    field :email_from, :string
+    field :smtp_host, :string
+    field :smtp_port, :integer, default: 587
+    field :smtp_username, :string
+    field :smtp_password, :string
+    field :smtp_tls, Ecto.Enum, values: ~w(starttls tls never)a, default: :starttls
   end
 
   @impl true
@@ -226,7 +244,13 @@ defmodule Pesque.Config do
       admin_dids: settings.admin_dids || [],
       privacy_policy_url: url(settings.privacy_policy_url),
       terms_of_service_url: url(settings.terms_of_service_url),
-      trusted_proxies: Enum.map(settings.trusted_proxies, &__MODULE__.TrustedProxy.format/1)
+      trusted_proxies: Enum.map(settings.trusted_proxies, &__MODULE__.TrustedProxy.format/1),
+      email_delivery: settings.email_delivery,
+      email_from: settings.email_from,
+      smtp_host: settings.smtp_host,
+      smtp_port: settings.smtp_port,
+      smtp_username: settings.smtp_username,
+      smtp_tls: settings.smtp_tls
     ]
   end
 
@@ -285,34 +309,90 @@ defmodule Pesque.Config do
   defp pesque_config(settings) do
     [
       {Pesque.Repo, repo_config(settings)},
-      {PesqueWeb.Endpoint, endpoint_config(settings)},
-      public_url: origin(settings),
-      data_dir: settings.data_dir,
-      hostname: host(settings.hostname),
-      url_scheme: to_string(settings.url_scheme),
-      port: settings.port,
-      mode: settings.mode,
-      handle_domain: host(settings.handle_domain),
-      handle_domains: Enum.map(settings.handle_domains, &host/1),
-      registration: settings.registration,
-      plc_directory: url(settings.plc_directory),
-      lexicon_aggregator: url(settings.lexicon_aggregator),
-      crawlers: Enum.map(settings.crawler, &url/1),
-      blob_max_bytes: settings.blob_upload_limit,
-      repo_import_max_bytes: settings.repo_import_limit,
-      sync_blocks_max_bytes: settings.sync_blocks_limit,
-      firehose_replay_max_bytes: settings.firehose_replay_limit,
-      firehose_pending_frame_limit: settings.firehose_pending_frame_limit,
-      firehose_pending_byte_limit: settings.firehose_pending_byte_limit,
-      firehose_connection_rate_limit: settings.firehose_connection_rate_limit,
-      firehose_ip_connection_limit: settings.firehose_ip_connection_limit,
-      firehose_global_connection_limit: settings.firehose_global_connection_limit,
-      proxy_timeout: settings.proxy_timeout,
-      proxy_response_limit: settings.proxy_response_limit,
-      privacy_policy_url: url(settings.privacy_policy_url) || "",
-      terms_of_service_url: url(settings.terms_of_service_url) || "",
-      admin_dids: settings.admin_dids || [],
-      trusted_proxies: settings.trusted_proxies
+      {PesqueWeb.Endpoint, endpoint_config(settings)}
+    ] ++
+      mailer_config(settings) ++
+      [
+        public_url: origin(settings),
+        data_dir: settings.data_dir,
+        hostname: host(settings.hostname),
+        url_scheme: to_string(settings.url_scheme),
+        port: settings.port,
+        mode: settings.mode,
+        handle_domain: host(settings.handle_domain),
+        handle_domains: Enum.map(settings.handle_domains, &host/1),
+        registration: settings.registration,
+        plc_directory: url(settings.plc_directory),
+        lexicon_aggregator: url(settings.lexicon_aggregator),
+        crawlers: Enum.map(settings.crawler, &url/1),
+        blob_max_bytes: settings.blob_upload_limit,
+        repo_import_max_bytes: settings.repo_import_limit,
+        sync_blocks_max_bytes: settings.sync_blocks_limit,
+        firehose_replay_max_bytes: settings.firehose_replay_limit,
+        firehose_pending_frame_limit: settings.firehose_pending_frame_limit,
+        firehose_pending_byte_limit: settings.firehose_pending_byte_limit,
+        firehose_connection_rate_limit: settings.firehose_connection_rate_limit,
+        firehose_ip_connection_limit: settings.firehose_ip_connection_limit,
+        firehose_global_connection_limit: settings.firehose_global_connection_limit,
+        proxy_timeout: settings.proxy_timeout,
+        proxy_response_limit: settings.proxy_response_limit,
+        privacy_policy_url: url(settings.privacy_policy_url) || "",
+        terms_of_service_url: url(settings.terms_of_service_url) || "",
+        admin_dids: settings.admin_dids || [],
+        trusted_proxies: settings.trusted_proxies,
+        email_delivery: settings.email_delivery,
+        email_from: settings.email_from
+      ]
+  end
+
+  defp mailer_config(%{email_delivery: :smtp} = settings) do
+    [{Pesque.Mailer, smtp_config(settings)}]
+  end
+
+  defp mailer_config(_settings), do: []
+
+  defp smtp_config(settings) do
+    [
+      adapter: Swoosh.Adapters.SMTP,
+      relay: settings.smtp_host,
+      port: settings.smtp_port,
+      auth: smtp_auth(settings),
+      retries: 1,
+      timeout: @smtp_timeout
+    ]
+    |> put_optional(:username, settings.smtp_username)
+    |> put_optional(:password, settings.smtp_password)
+    |> smtp_security(settings.smtp_tls, settings.smtp_host)
+  end
+
+  # STARTTLS upgrades an ordinary connection, so ssl is off and tls is
+  # mandatory. Implicit TLS starts encrypted, where gen_smtp reads the socket
+  # options instead of tls_options.
+  defp smtp_security(config, :starttls, host) do
+    Keyword.merge(config, ssl: false, tls: :always, tls_options: tls_options(host))
+  end
+
+  defp smtp_security(config, :tls, host) do
+    Keyword.merge(config, ssl: true, tls: :never, sockopts: tls_options(host))
+  end
+
+  defp smtp_auth(%{smtp_username: nil, smtp_password: nil}), do: :never
+  defp smtp_auth(_settings), do: :always
+
+  defp put_optional(config, _key, nil), do: config
+  defp put_optional(config, _key, ""), do: config
+  defp put_optional(config, key, value), do: Keyword.put(config, key, value)
+
+  defp tls_options(host) do
+    [
+      versions: @tls_versions,
+      verify: :verify_peer,
+      cacerts: :public_key.cacerts_get(),
+      server_name_indication: String.to_charlist(host),
+      depth: 99,
+      customize_hostname_check: [
+        match_fun: :public_key.pkix_verify_hostname_match_fun(:https)
+      ]
     ]
   end
 
@@ -389,12 +469,41 @@ defmodule Pesque.Config do
     |> validate_number(:firehose_global_connection_limit, greater_than: 0)
     |> validate_number(:proxy_timeout, greater_than: 0)
     |> validate_number(:proxy_response_limit, greater_than: 0)
+    |> validate_number(:smtp_port,
+      greater_than_or_equal_to: 1,
+      less_than_or_equal_to: 65_535,
+      message: @port_expectation
+    )
+    |> validate_change(:email_from, &validate_email_from/2)
+    |> validate_change(:smtp_tls, fn
+      :smtp_tls, :never -> [smtp_tls: "must be starttls or tls"]
+      _, _ -> []
+    end)
+    |> validate_smtp()
     |> validate_change(:lexicon_aggregator, fn
       _, nil -> []
       _, %URI{scheme: "https"} -> []
       _, _ -> [@lexicon_expectation]
     end)
     |> maybe_put_handle_domains()
+  end
+
+  defp validate_email_from(:email_from, address) do
+    if Regex.match?(~r/^[^\s@]+@[^\s@]+$/, address) do
+      []
+    else
+      [email_from: @email_expectation]
+    end
+  end
+
+  defp validate_smtp(%Ecto.Changeset{valid?: false} = changeset), do: changeset
+
+  defp validate_smtp(changeset) do
+    if get_field(changeset, :email_delivery) == :smtp do
+      validate_required(changeset, [:email_from, :smtp_host])
+    else
+      changeset
+    end
   end
 
   defp empty_to_nil(%URI{scheme: nil, host: nil, path: path}) when path in [nil, ""], do: nil

@@ -29,6 +29,7 @@ defmodule Pesque.Plc do
   """
 
   alias Pesque.Accounts.Token
+  alias Pesque.Accounts.Delivery
   alias Pesque.Accounts.User
   alias Pesque.Crypto.P256
   alias Pesque.Did
@@ -37,8 +38,6 @@ defmodule Pesque.Plc do
   alias Pesque.Plc.Operation
   alias Pesque.Repo
   alias Pesque.Secp256k1
-
-  require Logger
 
   # The reference PDS gives its emailed code 15 minutes. An operator reading
   # one out of a log or a CLI hands it over in less, and a short life is the
@@ -180,15 +179,12 @@ defmodule Pesque.Plc do
   @doc """
   Issues the single-use token `sign_operation/2` spends.
 
-  The lexicon emails this code to the account holder. There is no mail here
-  and no email dependency, so the code goes to the operator instead: it is
-  logged (the `token` metadata, info level) and mintable again through
-  `pesque account token --purpose plc`. A self-hosted PDS's account holder is its
-  operator, which is the assumption the email flow stood on. Unlike the
+  Configured delivery emails this code to the account holder or leaves it for
+  the operator. It is also mintable through
+  `pesque account token --purpose plc`. Unlike the
   deletion token it is not answered in the response body: the code has to
   reach a human, and a body is read by the client library that asked, which
-  has nowhere to put it. The log and the CLI are where the operator already
-  works.
+  has nowhere to put it. The delivery log and CLI are where the operator works.
 
   The token is stored hashed, expires in 15 minutes, and is single use: the
   conditional update that spends it means two callers racing with one code
@@ -198,16 +194,8 @@ defmodule Pesque.Plc do
   """
   def request_operation_signature(%User{did: "did:plc:" <> _} = user) do
     case Token.issue(:plc_operation, user.did, @plc_token_ttl_seconds) do
-      {:ok, %{token: token} = issued} ->
-        metadata =
-          if Application.get_env(:pesque, :log_tokens, false) do
-            [did: user.did, token: token]
-          else
-            [did: user.did]
-          end
-
-        Logger.info("plc operation token issued", metadata)
-        {:ok, issued}
+      {:ok, issued} ->
+        Delivery.deliver(user, :plc_operation, issued)
 
       {:error, _reason} ->
         {:error, :token_failed}

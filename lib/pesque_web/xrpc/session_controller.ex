@@ -48,6 +48,22 @@ defmodule PesqueWeb.Xrpc.SessionController do
             ]
 
   plug PesqueWeb.Plugs.RateLimit,
+       [bucket: :email_delivery, limit: 3, window: 900_000]
+       when action in [
+              :request_email_confirmation,
+              :request_email_update,
+              :request_password_reset
+            ]
+
+  plug PesqueWeb.Plugs.RateLimit,
+       [bucket: :email_cooldown, limit: 1, window: 60_000]
+       when action in [
+              :request_email_confirmation,
+              :request_email_update,
+              :request_password_reset
+            ]
+
+  plug PesqueWeb.Plugs.RateLimit,
        [bucket: :write, limit: 600, window: 300_000, scope: :account]
        when action in [
               :request_account_delete,
@@ -313,15 +329,27 @@ defmodule PesqueWeb.Xrpc.SessionController do
     |> Map.put("status", "deactivated")
   end
 
+  defp put_visible_email_state(body, user, %{email_visible: true}),
+    do: put_email_state(body, user)
+
+  defp put_visible_email_state(body, _user, _session), do: body
+
+  defp put_email_state(body, user) do
+    body
+    |> Map.put("email", user.email)
+    |> Map.put("emailConfirmed", not is_nil(user.email_confirmed_at))
+    |> Map.put("emailAuthFactor", user.email_auth_factor)
+  end
+
   # The guard on the password is the boundary fix for a status-code oracle.
   # Argon2 raises ArgumentError from the NIF on anything that is not a binary,
   # and it only gets there for an identifier a row names: an unknown handle
   # with "password":[] takes the no_user_verify branch and answers 401, while
   # a real handle answers 500. Answered 400 either way, the shape of the
   # request is what separates them now, not whether an account exists.
-  def create_session(conn, %{"identifier" => identifier, "password" => password})
+  def create_session(conn, %{"identifier" => identifier, "password" => password} = params)
       when is_binary(identifier) and is_binary(password) do
-    case Accounts.verify_session_credentials(identifier, password) do
+    case Accounts.verify_session_credentials(identifier, password, params["authFactorToken"]) do
       {:ok, user, app_password} ->
         {:ok, session} = Accounts.issue_session(user.did, app_password: app_password)
 
@@ -341,14 +369,15 @@ defmodule PesqueWeb.Xrpc.SessionController do
         # is not told whether it was confirmed either.
         body =
           if app_password == nil or app_password.privileged do
-            body
-            |> Map.put("email", user.email)
-            |> Map.put("emailConfirmed", not is_nil(user.email_confirmed_at))
+            put_email_state(body, user)
           else
             body
           end
 
         json(conn, body)
+
+      {:error, :auth_factor_required} ->
+        Xrpc.error(conn, :auth_factor_required)
 
       :error ->
         Xrpc.error(
@@ -370,18 +399,17 @@ defmodule PesqueWeb.Xrpc.SessionController do
   def refresh_session(conn, _params) do
     with ["Bearer " <> token] <- get_req_header(conn, "authorization"),
          {:ok, session, user} <- Accounts.rotate_session(token) do
-      json(
-        conn,
-        put_account_status(
-          %{
-            "accessJwt" => session.access_jwt,
-            "refreshJwt" => session.refresh_jwt,
-            "handle" => user.handle,
-            "did" => user.did
-          },
-          user
-        )
-      )
+      body =
+        %{
+          "accessJwt" => session.access_jwt,
+          "refreshJwt" => session.refresh_jwt,
+          "handle" => user.handle,
+          "did" => user.did
+        }
+        |> put_account_status(user)
+        |> put_visible_email_state(user, session)
+
+      json(conn, body)
     else
       _ -> Xrpc.error(conn, 401, "InvalidToken", "refresh token is expired or revoked")
     end
@@ -461,11 +489,9 @@ defmodule PesqueWeb.Xrpc.SessionController do
   def revoke_app_password(conn, _params),
     do: Xrpc.error(conn, 400, "InvalidRequest", "a name is required")
 
-  # The confirmation code the spec emails to the account holder. There is no
-  # mail here: on a self-hosted PDS the account holder is the operator, so the
-  # code is logged (the `token` metadata, info level) and mintable again through
-  # `pesque account token --purpose email`. The lexicon declares no output, so the answer
-  # is the empty object.
+  # Configured delivery carries the confirmation code to the account holder;
+  # `pesque account token --purpose email` is the operator fallback. The
+  # lexicon declares no output, so the answer is the empty object.
   def request_email_confirmation(conn, _params) do
     case Accounts.request_email_confirmation(conn.assigns.current_user) do
       {:ok, _issued} -> json(conn, %{})
@@ -486,8 +512,8 @@ defmodule PesqueWeb.Xrpc.SessionController do
   end
 
   # Whether updateEmail needs a code, and if so, the code itself: minted when
-  # the current address is confirmed, and logged for the operator like every
-  # other emailed code here. The answer is the lexicon's `tokenRequired`.
+  # the current address is confirmed. The answer is the lexicon's
+  # `tokenRequired`.
   def request_email_update(conn, _params) do
     case Accounts.request_email_update(conn.assigns.current_user) do
       {:ok, %{token_required: required}} -> json(conn, %{"tokenRequired" => required})
@@ -496,7 +522,12 @@ defmodule PesqueWeb.Xrpc.SessionController do
   end
 
   def update_email(conn, %{"email" => email} = params) when is_binary(email) do
-    case Accounts.update_email(conn.assigns.current_user, email, params["token"]) do
+    case Accounts.update_email(
+           conn.assigns.current_user,
+           email,
+           params["token"],
+           params["emailAuthFactor"]
+         ) do
       {:ok, _user} -> json(conn, %{})
       {:error, reason} -> Xrpc.error(conn, reason)
     end
@@ -507,12 +538,13 @@ defmodule PesqueWeb.Xrpc.SessionController do
   end
 
   # The requester is anonymous, so the code is never answered in the body: it is
-  # logged and mintable through `pesque account token --purpose password-reset`, and the answer is
+  # delivered and mintable through `pesque account token --purpose password-reset`, and the answer is
   # the empty object whether or not the address has an account here. The lexicon
   # declares no output, and saying "sent" for an address with no account is what
   # keeps the endpoint from being an account oracle.
   def request_password_reset(conn, %{"email" => email}) when is_binary(email) do
     case Accounts.request_password_reset(email) do
+      {:error, :email_not_sent} -> json(conn, %{})
       {:error, reason} -> Xrpc.error(conn, reason)
       _issued_or_miss -> json(conn, %{})
     end
@@ -626,9 +658,7 @@ defmodule PesqueWeb.Xrpc.SessionController do
 
     reply =
       if Grants.email_visible?(conn.assigns.grants) do
-        reply
-        |> Map.put("email", user.email)
-        |> Map.put("emailConfirmed", not is_nil(user.email_confirmed_at))
+        put_email_state(reply, user)
       else
         reply
       end

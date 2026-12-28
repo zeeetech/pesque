@@ -220,6 +220,21 @@ data_dir = /data
 | `privacy_policy_url` | empty | Privacy page advertised by `describeServer`; unset omits it |
 | `terms_of_service_url` | empty | Terms page advertised by `describeServer`; unset omits it |
 | `trusted_proxies` | `127.0.0.1, ::1` | Comma-separated proxy IPs or CIDRs trusted for `X-Forwarded-For` |
+| `email_delivery` | `log` | `log` for operator-assisted codes; `smtp` to email account holders |
+| `email_from` | empty | Sender address; required for SMTP |
+| `smtp_host` | empty | SMTP relay hostname; required for SMTP |
+| `smtp_port` | `587` | SMTP relay port |
+| `smtp_username` | empty | Optional SMTP authentication username |
+| `smtp_password` | empty | Optional SMTP authentication password |
+| `smtp_tls` | `starttls` | `starttls` or `tls`; certificate verification is required |
+
+For direct delivery, configure `email_delivery = smtp`, `email_from` and the
+relay settings. `starttls` requires an encrypted, verified connection rather
+than silently falling back to plaintext; `tls` uses implicit TLS. Protect the
+configuration file when it contains `smtp_password`. SMTP delivery is
+synchronous: authenticated token requests fail rather than claiming success
+when the relay refuses a message. Anonymous password-reset responses do not
+reveal whether an address has an account.
 
 Do not change `hostname` on a server with accounts: `did:web` is bound to it. Changing `handle_domain` or `handle_domains` does not rewrite stored handles. Run `pesque config validate [--json]` after config edits or release swaps; it uses the provider's validation and prints effective values. Use `pesque config template [--out PATH]` to print the example configuration or write it to a file.
 

@@ -43,6 +43,8 @@ defmodule Pesque.MixProject do
       {:argon2_elixir, "~> 4.1"},
       {:gettext, "~> 1.0"},
       {:websock_adapter, "~> 0.6"},
+      {:swoosh, "~> 1.16"},
+      {:gen_smtp, "~> 1.0"},
       {:burnish, "~> 0.1", only: [:dev, :test], runtime: false}
     ]
   end

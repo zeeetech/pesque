@@ -32,6 +32,12 @@ defmodule PesqueWeb.PlcSignatureTest do
   @sign_path "/xrpc/com.atproto.identity.signPlcOperation"
 
   setup do
+    for {{bucket_key, _window} = key, _count, _window_ms} <-
+          :ets.tab2list(:pesque_rate_limit),
+        elem(bucket_key, 1) in [:email_delivery, :email_cooldown] do
+      :ets.delete(:pesque_rate_limit, key)
+    end
+
     put_env(:plc_client, Pesque.Plc.TestClient)
     :ok
   end

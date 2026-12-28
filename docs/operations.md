@@ -70,8 +70,11 @@ and events. Blobs are public by protocol.
 
 ## Accounts and browser flows
 
-Pesque sends no email. Confirmation codes are logged for the operator to relay
-to the account holder. Codes expire after 15 minutes, are single-use, and use
+With `email_delivery = log`, codes are for the operator to relay to the account
+holder. Their values are logged only when the runtime `:log_tokens` setting is
+enabled; the `account token` commands below work regardless. With
+`email_delivery = smtp`, Pesque emails them to the account holder instead and
+does not log their values. Codes expire after 15 minutes, are single-use, and use
 `XXXXX-XXXXX` from the official client's base32 alphabet (no `0`, `1`, `8` or `9`).
 Available operator commands:
 
@@ -81,9 +84,14 @@ Available operator commands:
 | Email confirmation or change | `account token --purpose email --did D \| --handle H` |
 | Password reset | `account token --purpose password-reset --did D \| --handle H` |
 
-`requestPasswordReset` is anonymous and returns no code; only the log contains
-it. Completing `resetPassword` ends all sessions. `signPlcOperation` returns a
+`requestPasswordReset` is anonymous and returns no code. Completing
+`resetPassword` ends all sessions. `signPlcOperation` returns a
 signed operation for the client to submit to the PLC directory or destination PDS.
+
+After an email address is confirmed, the official client can enable its email
+second factor without another code when the address is unchanged. Later password
+logins require an emailed code; app passwords bypass that factor. Changing the
+email address clears its confirmation and disables the factor.
 
 Other CLI operations include `account list|show|delete|deactivate|activate|reset-password|token|app-passwords|revoke-app-password`; each accepts `--help`, and read commands accept `--json`. XRPC deletion uses `requestAccountDelete` then `deleteAccount` with the token and password; rows, blocks, blobs and keys are removed, but firehose events remain. Deactivation stops writes without changing the repo. App passwords are independently revocable; resetting the account password does not revoke them.
 
@@ -100,7 +108,7 @@ pesque invite revoke --code CODE
 from operator-authorized `createInviteCodes`; `getAccountInviteCodes` lists
 codes assigned to the calling account.
 
-Browser clients should use OAuth; legacy HS256 sessions have no proof of possession. In `multi`, `/signup` creates an account (invite required when registration is closed), asking for handle, email and a password of at least eight characters. Pesque sends no confirmation email; the address is for operator-assisted recovery. The confirmation page shows the handle and directs the account holder to sign in with the official app.
+Browser clients should use OAuth; legacy HS256 sessions have no proof of possession. In `multi`, `/signup` creates an account (invite required when registration is closed), asking for handle, email and a password of at least eight characters. Without SMTP, the address is for operator-assisted recovery. The confirmation page shows the handle and directs the account holder to sign in with the official app.
 
 `/migrate` asks for the old PDS URL, full handle, email and account password, not an app password; a closed server also requires an invite. The page shows copy progress, then asks for the code sent by the old PDS; it reports success or failure. If a move fails before the identity switch, the old account keeps working. These pages are unavailable in `single`; new browser accounts use `did:plc`.
 

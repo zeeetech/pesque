@@ -5,6 +5,7 @@ defmodule Pesque.Accounts.Sessions do
 
   alias Pesque.Accounts.AppPassword
   alias Pesque.Accounts.RefreshToken
+  alias Pesque.Accounts.Tokens
   alias Pesque.Accounts.User
   alias Pesque.Accounts.Users
   alias Pesque.Base32
@@ -22,7 +23,7 @@ defmodule Pesque.Accounts.Sessions do
     end
   end
 
-  def verify_session_credentials(identifier, password) do
+  def verify_session_credentials(identifier, password, auth_factor_token \\ nil) do
     case find_by_identifier(identifier) do
       nil ->
         Password.dummy_verify()
@@ -30,13 +31,35 @@ defmodule Pesque.Accounts.Sessions do
 
       user ->
         if Password.verify(password, user.password_hash) do
-          {:ok, user, nil}
+          verify_email_auth_factor(user, auth_factor_token)
         else
           case verify_app_password(user.did, password) do
             %AppPassword{} = app_password -> {:ok, user, app_password}
             nil -> :error
           end
         end
+    end
+  end
+
+  # A correct account password is not the whole login when email 2FA is on.
+  # The code is an ordinary :email token bound to the account and its current
+  # address; spending it is conditional, so two logins racing with one code
+  # produce one session and one refusal. An app password never reaches this
+  # path: it is a separate credential and bypasses the factor by design.
+
+  defp verify_email_auth_factor(%User{email_auth_factor: false} = user, _token) do
+    {:ok, user, nil}
+  end
+
+  defp verify_email_auth_factor(%User{} = user, token) do
+    with {:ok, row} <- Tokens.fetch(:email, token, user.did),
+         true <- row.email == user.email,
+         :ok <- Tokens.spend(row) do
+      {:ok, user, nil}
+    else
+      _ ->
+        _ = Users.request_email_confirmation(user)
+        {:error, :auth_factor_required}
     end
   end
 
@@ -203,11 +226,16 @@ defmodule Pesque.Accounts.Sessions do
          {:ok, app_password} <- session_credential(row),
          true <- revoke_live(row),
          {:ok, session} <- issue_session(user.did, app_password: app_password) do
+      session = Map.put(session, :email_visible, email_visible?(app_password))
       {:ok, session, user}
     else
       _ -> {:error, :invalid_token}
     end
   end
+
+  defp email_visible?(nil), do: true
+  defp email_visible?(%AppPassword{privileged: true}), do: true
+  defp email_visible?(%AppPassword{}), do: false
 
   # The refresh row names the credential the session was opened with. No name
   # is a password-login session; a name whose row is gone is a dead session,

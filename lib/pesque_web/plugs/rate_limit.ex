@@ -61,7 +61,9 @@ defmodule PesqueWeb.Plugs.RateLimit do
   @account_params %{
     session: ~w(identifier handle inviteCode),
     read: ~w(repo did),
-    signup: ~w(handle invite_code)
+    signup: ~w(handle invite_code),
+    email_delivery: ~w(email),
+    email_cooldown: ~w(email)
   }
 
   # A bucket this plug has not been told about counts on every name it knows,

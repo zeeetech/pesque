@@ -23,6 +23,7 @@ defmodule PesqueWeb.EmailTokenTest do
   @request_id "0123456789abcdef0123456789abcdef"
 
   setup do
+    clear_email_rate_limits()
     alice = insert_account("alice")
 
     %{alice: alice, token: token(alice)}
@@ -171,6 +172,155 @@ defmodule PesqueWeb.EmailTokenTest do
     test "needs an authenticated session", _ctx do
       assert xrpc_post(@update_email, %{"email" => "new@localhost"}, nil).status == 401
     end
+
+    test "the official client's enable-2FA request needs no token", ctx do
+      confirmed = confirm(ctx.alice)
+
+      conn =
+        xrpc_post(
+          @update_email,
+          %{"email" => confirmed.email, "emailAuthFactor" => true},
+          ctx.token
+        )
+
+      assert conn.status == 200
+      assert Accounts.get_user(confirmed.did).email_auth_factor
+    end
+
+    test "enabling 2FA is idempotent for the same confirmed address", ctx do
+      confirmed = confirm(ctx.alice)
+      body = %{"email" => confirmed.email, "emailAuthFactor" => true}
+
+      assert xrpc_post(@update_email, body, ctx.token).status == 200
+      assert xrpc_post(@update_email, body, ctx.token).status == 200
+    end
+
+    test "2FA cannot be enabled while changing or without confirming the address", ctx do
+      for email <- [ctx.alice.email, "new@localhost"] do
+        conn =
+          xrpc_post(
+            @update_email,
+            %{"email" => email, "emailAuthFactor" => true},
+            ctx.token
+          )
+
+        assert conn.status == 400
+        assert error(conn) == "InvalidRequest"
+      end
+
+      refute Accounts.get_user(ctx.alice.did).email_auth_factor
+    end
+
+    test "changing the address disables 2FA with the old address", ctx do
+      confirmed = confirm(ctx.alice)
+
+      assert xrpc_post(
+               @update_email,
+               %{"email" => confirmed.email, "emailAuthFactor" => true},
+               ctx.token
+             ).status == 200
+
+      {:ok, %{token: code}} = Accounts.request_email_update(confirmed)
+
+      assert xrpc_post(
+               @update_email,
+               %{"email" => "new@localhost", "token" => code},
+               ctx.token
+             ).status == 200
+
+      refute Accounts.get_user(confirmed.did).email_auth_factor
+    end
+
+    test "a stale enable request cannot arm 2FA after a concurrent email change", ctx do
+      stale = confirm(ctx.alice)
+
+      stale
+      |> Pesque.Accounts.User.email_changeset("new@localhost")
+      |> Repo.update!()
+
+      assert {:error, :email_auth_factor_requires_verified_email} =
+               Accounts.update_email(stale, stale.email, nil, true)
+
+      current = Accounts.get_user(stale.did)
+      assert current.email == "new@localhost"
+      refute current.email_auth_factor
+    end
+  end
+
+  describe "email second-factor login" do
+    @session "/xrpc/com.atproto.server.createSession"
+    @password "hunter2hunter2"
+
+    test "a password alone requests a code and does not create a session", ctx do
+      confirmed = confirm(ctx.alice)
+
+      assert xrpc_post(
+               @update_email,
+               %{"email" => confirmed.email, "emailAuthFactor" => true},
+               ctx.token
+             ).status == 200
+
+      conn = login(confirmed, nil)
+
+      assert conn.status == 401
+      assert error(conn) == "AuthFactorTokenRequired"
+      refute JSON.decode!(conn.resp_body)["accessJwt"]
+    end
+
+    test "the emailed code completes login and session responses expose the factor", ctx do
+      confirmed = confirm(ctx.alice)
+
+      assert xrpc_post(
+               @update_email,
+               %{"email" => confirmed.email, "emailAuthFactor" => true},
+               ctx.token
+             ).status == 200
+
+      assert login(confirmed, nil).status == 401
+      {:ok, %{token: code}} = Accounts.request_email_confirmation(confirmed)
+      conn = login(confirmed, code)
+
+      assert conn.status == 200
+      body = JSON.decode!(conn.resp_body)
+      assert body["emailAuthFactor"] == true
+
+      session =
+        build_conn()
+        |> put_req_header("authorization", "Bearer " <> body["accessJwt"])
+        |> dispatch(Endpoint, :get, "/xrpc/com.atproto.server.getSession")
+
+      assert JSON.decode!(session.resp_body)["emailAuthFactor"] == true
+    end
+
+    test "an app password bypasses the email factor", ctx do
+      confirmed = confirm(ctx.alice)
+
+      assert xrpc_post(
+               @update_email,
+               %{"email" => confirmed.email, "emailAuthFactor" => true},
+               ctx.token
+             ).status == 200
+
+      {:ok, app_password} = Accounts.create_app_password(confirmed, "client", false)
+
+      conn =
+        xrpc_post(
+          @session,
+          %{"identifier" => confirmed.handle, "password" => app_password.password},
+          nil
+        )
+
+      assert conn.status == 200
+    end
+
+    defp login(user, auth_factor_token) do
+      body = %{"identifier" => user.handle, "password" => @password}
+
+      body =
+        if auth_factor_token, do: Map.put(body, "authFactorToken", auth_factor_token), else: body
+
+      xrpc_post(@session, body, nil)
+    end
   end
 
   describe "authorization" do
@@ -199,6 +349,7 @@ defmodule PesqueWeb.EmailTokenTest do
       session = oauth_session(ctx.alice, "atproto account:email?action=manage")
 
       assert authorized_post(session, @request_email, %{}).status == 200
+      clear_email_rate_limits()
       assert authorized_post(session, @request_update, %{}).status == 200
     end
   end
@@ -229,6 +380,14 @@ defmodule PesqueWeb.EmailTokenTest do
     assert error(conn) == "RateLimitExceeded"
   end
 
+  test "email delivery requests have a resend cooldown", ctx do
+    assert post_json(@request_email, %{}, ctx.token).status == 200
+    conn = post_json(@request_email, %{}, ctx.token)
+
+    assert conn.status == 429
+    assert error(conn) == "RateLimitExceeded"
+  end
+
   describe "token logging" do
     test "email and reset tokens stay out of info logs by default", ctx do
       put_log_tokens(false)
@@ -236,9 +395,9 @@ defmodule PesqueWeb.EmailTokenTest do
 
       output =
         with_info_logs(fn ->
-          assert post_json(@request_email, %{}, ctx.token).status == 200
-          assert post_json(@request_update, %{}, ctx.token).status == 200
-          assert post_json(@request_reset, %{"email" => user.email}, nil).status == 200
+          assert {:ok, _issued} = Accounts.request_email_confirmation(user)
+          assert {:ok, _issued} = Accounts.request_email_update(user)
+          assert {:ok, _issued} = Accounts.request_password_reset(user)
         end)
 
       refute output =~ "token="
@@ -395,4 +554,12 @@ defmodule PesqueWeb.EmailTokenTest do
   end
 
   defp error(conn), do: JSON.decode!(conn.resp_body)["error"]
+
+  defp clear_email_rate_limits do
+    for {{bucket_key, _window} = key, _count, _window_ms} <-
+          :ets.tab2list(:pesque_rate_limit),
+        elem(bucket_key, 1) in [:email_delivery, :email_cooldown] do
+      :ets.delete(:pesque_rate_limit, key)
+    end
+  end
 end
