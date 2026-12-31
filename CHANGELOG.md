@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.24.0](https://github.com/zeeetech/pesque/compare/pesque-v1.23.0...pesque-v1.24.0) (2026-12-31)
+
+
+### Features
+
+* **account:** add browser account manager ([9dac513](https://github.com/zeeetech/pesque/commit/9dac513bc2f93408098f0e0ab234e4c42fe8f222))
+* add default AppView forwarding ([32ad563](https://github.com/zeeetech/pesque/commit/32ad5639b7c8e65a9764b26583c510603f4c9e85))
+
 ## [1.23.0](https://github.com/zeeetech/pesque/compare/pesque-v1.22.1...pesque-v1.23.0) (2026-12-28)
 
 
