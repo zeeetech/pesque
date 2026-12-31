@@ -4,6 +4,7 @@ defmodule Pesque.Accounts do
   alias Pesque.Accounts.Invites
   alias Pesque.Accounts.Sessions
   alias Pesque.Accounts.Users
+  alias Pesque.Accounts.WebSessions
 
   @doc "Whether any account exists yet. Drives the first-boot hint."
   defdelegate empty?(), to: Users
@@ -333,6 +334,30 @@ defmodule Pesque.Accounts do
   password approving an OAuth request is the app-password reduction undone.
   """
   defdelegate verify_session_credentials(arg1, arg2, arg3 \\ nil), to: Sessions
+
+  @doc """
+  Creates a browser session for an account.
+
+  Answers `{:ok, %{token:, csrf_token:, expires_at:}}`; only the session token
+  is stored hashed.
+  """
+  defdelegate create_web_session(arg1), to: WebSessions
+
+  @doc "The live browser session a raw token names, or `{:error, :invalid_session}`."
+  defdelegate fetch_web_session(arg1), to: WebSessions
+
+  @doc "Deletes the browser session a raw token names. Idempotent."
+  defdelegate delete_web_session(arg1), to: WebSessions
+
+  @doc "Deletes every browser session for an account. Idempotent."
+  defdelegate delete_all_web_sessions(arg1), to: WebSessions
+
+  @doc """
+  Verifies the email factor of a password-proven browser login.
+
+  Answers `{:ok, user, nil}` or `{:error, :auth_factor_required}`.
+  """
+  defdelegate verify_email_factor(arg1, arg2), to: Sessions
 
   @doc """
   Creates a named app password. The password is answered once, in this result,

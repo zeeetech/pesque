@@ -41,6 +41,8 @@ defmodule Pesque.Accounts.Sessions do
     end
   end
 
+  def verify_email_factor(%User{} = user, token), do: verify_email_auth_factor(user, token)
+
   # A correct account password is not the whole login when email 2FA is on.
   # The code is an ordinary :email token bound to the account and its current
   # address; spending it is conditional, so two logins racing with one code

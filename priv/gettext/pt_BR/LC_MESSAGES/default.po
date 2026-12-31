@@ -16,18 +16,18 @@ msgstr ""
 msgid "A personal data server for the atproto network. It stores an account's records, signs every change and answers the network on its own. Self-hosted, so the data stays where its owner put it."
 msgstr "Um personal data server da rede atproto. Guarda os registros de uma conta, assina cada mudança e responde à rede sozinho. Self-hosted, então os dados ficam onde quem cuida deles deixou."
 
-#: lib/pesque_web/page_html.ex:179
+#: lib/pesque_web/page_html.ex:180
 #, elixir-autogen, elixir-format
 msgid "This handle is hosted here, but the account is dormant. Everything below is public."
 msgstr "Este handle é hospedado aqui, mas a conta está inativa. Tudo abaixo é público."
 
-#: lib/pesque_web/page_html.ex:175
+#: lib/pesque_web/page_html.ex:176
 #, elixir-autogen, elixir-format
 msgid "This handle is hosted here. Everything below is public."
 msgstr "Este handle é hospedado aqui. Tudo abaixo é público."
 
 #: lib/pesque_web/page_html.ex:90
-#: lib/pesque_web/signup_html.ex:95
+#: lib/pesque_web/signup_html.ex:96
 #, elixir-autogen, elixir-format
 msgid "about this server"
 msgstr "sobre este servidor"
@@ -39,7 +39,8 @@ msgstr "sobre este servidor"
 msgid "accounts"
 msgstr "contas"
 
-#: lib/pesque_web/page_html.ex:172
+#: lib/pesque_web/account_html.ex:817
+#: lib/pesque_web/page_html.ex:173
 #, elixir-autogen, elixir-format
 msgid "active"
 msgstr "ativa"
@@ -49,26 +50,33 @@ msgstr "ativa"
 msgid "atproto account on this server"
 msgstr "conta atproto neste servidor"
 
-#: lib/pesque_web/page_html.ex:167
+#: lib/pesque_web/page_html.ex:168
 #, elixir-autogen, elixir-format
 msgid "community server"
 msgstr "servidor comunitário"
 
+#: lib/pesque_web/account_html.ex:251
 #: lib/pesque_web/page_html.ex:77
 #: lib/pesque_web/page_html.ex:101
-#: lib/pesque_web/page_html.ex:157
+#: lib/pesque_web/page_html.ex:158
 #, elixir-autogen, elixir-format
 msgid "did"
 msgstr "did"
 
-#: lib/pesque_web/page_html.ex:173
+#: lib/pesque_web/page_html.ex:174
 #, elixir-autogen, elixir-format
 msgid "dormant"
 msgstr "inativa"
 
+#: lib/pesque_web/account_html.ex:252
+#: lib/pesque_web/account_html.ex:266
+#: lib/pesque_web/account_html.ex:267
+#: lib/pesque_web/account_html.ex:270
+#: lib/pesque_web/account_html.ex:281
+#: lib/pesque_web/account_html.ex:282
 #: lib/pesque_web/page_html.ex:76
-#: lib/pesque_web/page_html.ex:157
-#: lib/pesque_web/page_html.ex:163
+#: lib/pesque_web/page_html.ex:158
+#: lib/pesque_web/page_html.ex:164
 #, elixir-autogen, elixir-format
 msgid "handle"
 msgstr "handle"
@@ -84,13 +92,15 @@ msgstr "handles"
 msgid "hostname"
 msgstr "hostname"
 
+#: lib/pesque_web/account_html.ex:244
+#: lib/pesque_web/account_html.ex:246
 #: lib/pesque_web/page_html.ex:93
 #: lib/pesque_web/page_html.ex:107
 #, elixir-autogen, elixir-format
 msgid "identity"
 msgstr "identidade"
 
-#: lib/pesque_web/page_html.ex:170
+#: lib/pesque_web/page_html.ex:171
 #, elixir-autogen, elixir-format
 msgid "invite only"
 msgstr "só com convite"
@@ -100,7 +110,7 @@ msgstr "só com convite"
 msgid "language"
 msgstr "idioma"
 
-#: lib/pesque_web/page_html.ex:169
+#: lib/pesque_web/page_html.ex:170
 #, elixir-autogen, elixir-format
 msgid "open"
 msgstr "aberto"
@@ -121,7 +131,7 @@ msgstr "personal data server"
 msgid "registration"
 msgstr "registro"
 
-#: lib/pesque_web/page_html.ex:166
+#: lib/pesque_web/page_html.ex:167
 #, elixir-autogen, elixir-format
 msgid "single account"
 msgstr "conta única"
@@ -131,6 +141,8 @@ msgstr "conta única"
 msgid "skip to content"
 msgstr "pular pro conteúdo"
 
+#: lib/pesque_web/account_html.ex:255
+#: lib/pesque_web/account_html.ex:456
 #: lib/pesque_web/page_html.ex:78
 #: lib/pesque_web/page_html.ex:100
 #, elixir-autogen, elixir-format
@@ -159,42 +171,42 @@ msgstr "ver no bluesky"
 msgid "what is atproto?"
 msgstr "o que é atproto?"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:293
+#: lib/pesque_web/oauth/authorization_controller.ex:294
 #, elixir-autogen, elixir-format
 msgid "Authorize"
 msgstr "Autorizar"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:294
+#: lib/pesque_web/oauth/authorization_controller.ex:295
 #, elixir-autogen, elixir-format
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:285
+#: lib/pesque_web/oauth/authorization_controller.ex:286
 #, elixir-autogen, elixir-format
 msgid "Handle or email"
 msgstr "Handle ou email"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:289
+#: lib/pesque_web/oauth/authorization_controller.ex:290
 #, elixir-autogen, elixir-format
 msgid "Password"
 msgstr "Senha"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:268
+#: lib/pesque_web/oauth/authorization_controller.ex:269
 #, elixir-autogen, elixir-format
 msgid "This application is asking to act as you with these scopes:"
 msgstr "Esta aplicação quer agir como você com estes escopos:"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:466
+#: lib/pesque_web/oauth/authorization_controller.ex:478
 #, elixir-autogen, elixir-format
 msgid "What this set grants"
 msgstr "O que este conjunto concede"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:267
+#: lib/pesque_web/oauth/authorization_controller.ex:268
 #, elixir-autogen, elixir-format
 msgid "authorize"
 msgstr "autorizar"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:236
+#: lib/pesque_web/oauth/authorization_controller.ex:237
 #, elixir-autogen, elixir-format
 msgid "sign in to authorize"
 msgstr "entrar para autorizar"
@@ -254,23 +266,26 @@ msgstr "erro no servidor"
 msgid "unauthorized"
 msgstr "não autorizado"
 
+#: lib/pesque_web/account_html.ex:782
 #: lib/pesque_web/migrate_html.ex:240
-#: lib/pesque_web/signup_html.ex:175
+#: lib/pesque_web/signup_html.ex:176
 #, elixir-autogen, elixir-format
 msgid "An email is required."
 msgstr "Preencha o email."
 
+#: lib/pesque_web/account_html.ex:116
+#: lib/pesque_web/account_html.ex:512
 #: lib/pesque_web/signup_html.ex:52
 #, elixir-autogen, elixir-format
 msgid "At least 8 characters."
 msgstr "Pelo menos 8 caracteres."
 
-#: lib/pesque_web/signup_html.ex:167
+#: lib/pesque_web/signup_html.ex:168
 #, elixir-autogen, elixir-format
 msgid "Choose a name with letters, numbers or hyphen. No dots and no spaces."
 msgstr "Escolha um nome com letras, números ou hífen. Sem ponto e sem espaço."
 
-#: lib/pesque_web/signup_html.ex:107
+#: lib/pesque_web/signup_html.ex:108
 #, elixir-autogen, elixir-format
 msgid "Fill in the form to create your account."
 msgstr "Preencha o formulário pra criar sua conta."
@@ -281,44 +296,46 @@ msgid "Letters, numbers and hyphen. This is the name people use to find you."
 msgstr "Letras, números e hífen. É o nome que as pessoas usam pra te achar."
 
 #: lib/pesque_web/migrate_html.ex:206
-#: lib/pesque_web/signup_html.ex:139
+#: lib/pesque_web/signup_html.ex:140
 #, elixir-autogen, elixir-format
 msgid "Something went wrong on our side. Try again in a moment. If it keeps happening, tell whoever runs the server."
 msgstr "Algo deu errado do nosso lado. Tente de novo em instantes. Se continuar, avise quem cuida do servidor."
 
-#: lib/pesque_web/signup_html.ex:162
+#: lib/pesque_web/signup_html.ex:163
 #, elixir-autogen, elixir-format
 msgid "That code is not valid. It may have expired or already been used. Ask whoever invited you for a new one."
 msgstr "Esse código não vale. Ele pode ter expirado ou já ter sido usado. Peça um novo a quem te convidou."
 
-#: lib/pesque_web/signup_html.ex:170
+#: lib/pesque_web/account_html.ex:796
+#: lib/pesque_web/signup_html.ex:171
 #, elixir-autogen, elixir-format
 msgid "That name is already taken here. Choose another."
 msgstr "Esse nome já está em uso aqui. Escolha outro."
 
 #: lib/pesque_web/migrate_html.ex:179
-#: lib/pesque_web/signup_html.ex:114
+#: lib/pesque_web/signup_html.ex:115
 #, elixir-autogen, elixir-format
 msgid "The code whoever invited you sent."
 msgstr "O código que quem te convidou mandou."
 
-#: lib/pesque_web/signup_html.ex:173
+#: lib/pesque_web/account_html.ex:763
+#: lib/pesque_web/signup_html.ex:174
 #, elixir-autogen, elixir-format
 msgid "The password needs at least 8 characters."
 msgstr "A senha precisa de pelo menos 8 caracteres."
 
 #: lib/pesque_web/migrate_html.ex:279
-#: lib/pesque_web/signup_html.ex:185
+#: lib/pesque_web/signup_html.ex:186
 #, elixir-autogen, elixir-format
 msgid "This server already has its account."
 msgstr "Este servidor já tem a sua conta."
 
-#: lib/pesque_web/signup_html.ex:103
+#: lib/pesque_web/signup_html.ex:104
 #, elixir-autogen, elixir-format
 msgid "This server is invite only. To create an account, you need a code from whoever invited you."
 msgstr "Este servidor é só com convite. Pra criar uma conta, você precisa de um código de quem te convidou."
 
-#: lib/pesque_web/signup_html.ex:157
+#: lib/pesque_web/signup_html.ex:158
 #, elixir-autogen, elixir-format
 msgid "This server is invite only. You need a code to create an account."
 msgstr "Este servidor é só com convite. Você precisa de um código pra criar uma conta."
@@ -339,7 +356,7 @@ msgstr "Sua conta está pronta. Pra entrar, abra o aplicativo oficial do Bluesky
 msgid "account created"
 msgstr "conta criada"
 
-#: lib/pesque_web/page_html.ex:150
+#: lib/pesque_web/page_html.ex:151
 #: lib/pesque_web/signup_controller.ex:151
 #: lib/pesque_web/signup_html.ex:30
 #, elixir-autogen, elixir-format
@@ -351,6 +368,10 @@ msgstr "criar conta"
 msgid "create my account"
 msgstr "criar minha conta"
 
+#: lib/pesque_web/account_html.ex:88
+#: lib/pesque_web/account_html.ex:253
+#: lib/pesque_web/account_html.ex:391
+#: lib/pesque_web/account_html.ex:392
 #: lib/pesque_web/migrate_html.ex:50
 #: lib/pesque_web/signup_html.ex:45
 #, elixir-autogen, elixir-format
@@ -358,7 +379,7 @@ msgid "email"
 msgstr "email"
 
 #: lib/pesque_web/migrate_html.ex:177
-#: lib/pesque_web/signup_html.ex:112
+#: lib/pesque_web/signup_html.ex:113
 #, elixir-autogen, elixir-format
 msgid "invite code"
 msgstr "código do convite"
@@ -369,6 +390,7 @@ msgstr "código do convite"
 msgid "open the app"
 msgstr "abrir o aplicativo"
 
+#: lib/pesque_web/account_controller.ex:167
 #: lib/pesque_web/signup_html.ex:88
 #, elixir-autogen, elixir-format
 msgid "your account"
@@ -388,7 +410,7 @@ msgstr "seu nome"
 msgid "your password"
 msgstr "sua senha"
 
-#: lib/pesque_web/signup_html.ex:180
+#: lib/pesque_web/signup_html.ex:181
 #, elixir-autogen, elixir-format
 msgid "That email already belongs to an account here. If it is yours, that account still works, and you sign in with it through the app. To create a new account, use a different email."
 msgstr "Esse email já é de uma conta aqui. Se for sua, ela continua valendo, e é com ela que você entra no aplicativo. Pra criar uma conta nova, use outro email."
@@ -560,7 +582,7 @@ msgid "it did not work"
 msgstr "não deu"
 
 #: lib/pesque_web/migrate_html.ex:60
-#: lib/pesque_web/page_html.ex:142
+#: lib/pesque_web/page_html.ex:143
 #, elixir-autogen, elixir-format
 msgid "move my account"
 msgstr "trazer minha conta"
@@ -910,7 +932,7 @@ msgstr "um código de operação PLC foi enviado por email pra %{handle}"
 msgid "crawlers"
 msgstr "crawlers"
 
-#: lib/pesque/cli/restore.ex:89
+#: lib/pesque/cli/restore.ex:90
 #, elixir-autogen, elixir-format
 msgid "dry run: nothing has been restored"
 msgstr "simulação: nada foi restaurado"
@@ -925,7 +947,7 @@ msgstr "simulação: nada foi apagado"
 msgid "firehose events already emitted survive this deletion"
 msgstr "os eventos de firehose já emitidos sobrevivem a esta exclusão"
 
-#: lib/pesque/cli/restore.ex:102
+#: lib/pesque/cli/restore.ex:103
 #, elixir-autogen, elixir-format
 msgid "if anything stops the swap, the previous state is left in the .old files"
 msgstr "se algo interromper a troca, o estado anterior fica nos arquivos .old"
@@ -1057,27 +1079,34 @@ msgstr "nó ativo"
 msgid "under multi a handle is %{domain} or looks like <name>.%{domain}"
 msgstr "no modo multi, um handle é %{domain} ou tem a forma <name>.%{domain}"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:376
+#: lib/pesque_web/oauth/authorization_controller.ex:379
 #, elixir-autogen, elixir-format
 msgid "Repository records (%{count} permission)"
 msgid_plural "Repository records (%{count} permissions)"
 msgstr[0] "Registros do repositório (%{count} permissão)"
 msgstr[1] "Registros do repositório (%{count} permissões)"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:394
+#: lib/pesque_web/oauth/authorization_controller.ex:406
 #, elixir-autogen, elixir-format
 msgid "Service calls on %{aud} (%{count} permission)"
 msgid_plural "Service calls on %{aud} (%{count} permissions)"
 msgstr[0] "Chamadas de serviço em %{aud} (%{count} permissão)"
 msgstr[1] "Chamadas de serviço em %{aud} (%{count} permissões)"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:385
+#: lib/pesque_web/oauth/authorization_controller.ex:397
 #, elixir-autogen, elixir-format
 msgid "Service calls on any service (%{count} permission)"
 msgid_plural "Service calls on any service (%{count} permissions)"
 msgstr[0] "Chamadas de serviço em qualquer serviço (%{count} permissão)"
 msgstr[1] "Chamadas de serviço em qualquer serviço (%{count} permissões)"
 
+#: lib/pesque_web/account_html.ex:28
+#: lib/pesque_web/account_html.ex:56
+#: lib/pesque_web/account_html.ex:80
+#: lib/pesque_web/account_html.ex:105
+#: lib/pesque_web/account_html.ex:142
+#: lib/pesque_web/account_html.ex:174
+#: lib/pesque_web/account_html.ex:198
 #: lib/pesque_web/migrate_html.ex:32
 #: lib/pesque_web/migrate_html.ex:90
 #: lib/pesque_web/migrate_html.ex:125
@@ -1089,7 +1118,7 @@ msgstr[1] "Chamadas de serviço em qualquer serviço (%{count} permissões)"
 msgid "// account"
 msgstr "// conta"
 
-#: lib/pesque_web/oauth/authorization_controller.ex:102
+#: lib/pesque_web/oauth/authorization_controller.ex:103
 #, elixir-autogen, elixir-format
 msgid "Invalid handle, email, or password. Check your credentials and try again."
 msgstr "Handle, email ou senha inválidos. Confira seus dados e tente de novo."
@@ -1099,22 +1128,22 @@ msgstr "Handle, email ou senha inválidos. Confira seus dados e tente de novo."
 msgid "Personal data server on the atproto network, hosted at %{hostname}."
 msgstr "Personal data server da rede atproto, hospedado em %{hostname}."
 
-#: lib/pesque_web/oauth/authorization_controller.ex:214
+#: lib/pesque_web/oauth/authorization_controller.ex:215
 #, elixir-autogen, elixir-format
 msgid "This sign-in link is not valid. Go back to the app and start signing in again."
 msgstr "Este link de acesso não é válido. Volte ao aplicativo e comece de novo."
 
-#: lib/pesque_web/oauth/authorization_controller.ex:227
+#: lib/pesque_web/oauth/authorization_controller.ex:228
 #, elixir-autogen, elixir-format
 msgid "This sign-in request could not be completed. Go back to the app and try again."
 msgstr "Não foi possível concluir este pedido de acesso. Volte ao aplicativo e tente de novo."
 
-#: lib/pesque_web/oauth/authorization_controller.ex:218
+#: lib/pesque_web/oauth/authorization_controller.ex:219
 #, elixir-autogen, elixir-format
 msgid "This sign-in request has expired. Go back to the app and start signing in again."
 msgstr "Este pedido de acesso expirou. Volte ao aplicativo e comece de novo."
 
-#: lib/pesque_web/oauth/authorization_controller.ex:222
+#: lib/pesque_web/oauth/authorization_controller.ex:223
 #, elixir-autogen, elixir-format
 msgid "This sign-in request was already used. Go back to the app and start signing in again."
 msgstr "Este pedido de acesso já foi usado. Volte ao aplicativo e comece de novo."
@@ -1136,7 +1165,7 @@ msgstr "Muitas requisições daqui. Espere um instante e tente de novo."
 msgid "atproto account %{handle} hosted on %{hostname}."
 msgstr "Conta atproto %{handle} hospedada em %{hostname}."
 
-#: lib/pesque_web/oauth/authorization_controller.ex:271
+#: lib/pesque_web/oauth/authorization_controller.ex:272
 #, elixir-autogen, elixir-format
 msgid "client"
 msgstr "cliente"
@@ -1191,7 +1220,7 @@ msgstr ""
 msgid "could not delete the account"
 msgstr ""
 
-#: lib/pesque/cli/restore.ex:100
+#: lib/pesque/cli/restore.ex:101
 #, elixir-autogen, elixir-format
 msgid "dry run complete; no files were modified"
 msgstr ""
@@ -1275,3 +1304,635 @@ msgstr "passe --code CÓDIGO"
 #, elixir-autogen, elixir-format
 msgid "the passwords did not match"
 msgstr "as senhas não coincidem"
+
+#: lib/pesque_web/oauth/authorization_controller.ex:388
+#, elixir-autogen, elixir-format
+msgid "Spaces (%{count} permission)"
+msgid_plural "Spaces (%{count} permissions)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/pesque_web/account_html.ex:691
+#, elixir-autogen, elixir-format
+msgid "A confirmation code was sent."
+msgstr "Um código de confirmação foi enviado."
+
+#: lib/pesque_web/account_html.ex:367
+#, elixir-autogen, elixir-format
+msgid "A deactivated account keeps its data but cannot sign in or publish until it is reactivated."
+msgstr "Uma conta desativada mantém os dados, mas não pode entrar nem publicar até ser reativada."
+
+#: lib/pesque_web/account_html.ex:689
+#, elixir-autogen, elixir-format
+msgid "A deletion code was sent to the account's email."
+msgstr "Um código de exclusão foi enviado para o email da conta."
+
+#: lib/pesque_web/account_html.ex:703
+#, elixir-autogen, elixir-format
+msgid "All OAuth sessions revoked."
+msgstr "Todas as sessões OAuth foram revogadas."
+
+#: lib/pesque_web/account_html.ex:799
+#, elixir-autogen, elixir-format
+msgid "An app password name is required."
+msgstr "Informe um nome para a app password."
+
+#: lib/pesque_web/account_html.ex:802
+#, elixir-autogen, elixir-format
+msgid "An app password with that name already exists."
+msgstr "Já existe uma app password com esse nome."
+
+#: lib/pesque_web/account_html.ex:693
+#, elixir-autogen, elixir-format
+msgid "An email change code was sent."
+msgstr "Um código de alteração de email foi enviado."
+
+#: lib/pesque_web/account_html.ex:704
+#, elixir-autogen, elixir-format
+msgid "App password revoked."
+msgstr "App password revogada."
+
+#: lib/pesque_web/account_html.ex:741
+#: lib/pesque_web/account_html.ex:751
+#, elixir-autogen, elixir-format
+msgid "App passwords can't sign in here. Use your main account password."
+msgstr "App passwords não podem entrar aqui. Use a senha principal da conta."
+
+#: lib/pesque_web/account_html.ex:228
+#, elixir-autogen, elixir-format
+msgid "Apps"
+msgstr "apps"
+
+#: lib/pesque_web/account_html.ex:793
+#, elixir-autogen, elixir-format
+msgid "Choose a name with letters, numbers or hyphen, and a domain this server offers."
+msgstr "Escolha um nome com letras, números ou hífen e um domínio oferecido por este servidor."
+
+#: lib/pesque_web/account_html.ex:107
+#, elixir-autogen, elixir-format
+msgid "Choose a new password for the account. The code in the email is used once."
+msgstr "Escolha uma nova senha para a conta. O código no email é usado uma vez."
+
+#: lib/pesque_web/account_html.ex:466
+#: lib/pesque_web/account_html.ex:790
+#, elixir-autogen, elixir-format
+msgid "Confirm the account's email before enabling email two-factor."
+msgstr "Confirme o email da conta antes de ativar a verificação em dois fatores por email."
+
+#: lib/pesque_web/account_html.ex:632
+#, elixir-autogen, elixir-format
+msgid "Copy this password now. It will not be shown again."
+msgstr "Copie esta senha agora. Ela não será mostrada novamente."
+
+#: lib/pesque_web/account_html.ex:336
+#, elixir-autogen, elixir-format
+msgid "Deleting removes the account and its repository. It cannot be undone."
+msgstr "A exclusão remove a conta e seu repositório. Isso não pode ser desfeito."
+
+#: lib/pesque_web/account_html.ex:152
+#, elixir-autogen, elixir-format
+msgid "Download a complete CAR archive of the account's repository."
+msgstr "Baixe um arquivo CAR completo do repositório da conta."
+
+#: lib/pesque_web/account_html.ex:692
+#, elixir-autogen, elixir-format
+msgid "Email confirmed."
+msgstr "Email confirmado."
+
+#: lib/pesque_web/account_html.ex:696
+#, elixir-autogen, elixir-format
+msgid "Email two-factor disabled."
+msgstr "Verificação em dois fatores por email desativada."
+
+#: lib/pesque_web/account_html.ex:695
+#, elixir-autogen, elixir-format
+msgid "Email two-factor enabled."
+msgstr "Verificação em dois fatores por email ativada."
+
+#: lib/pesque_web/account_html.ex:694
+#, elixir-autogen, elixir-format
+msgid "Email updated. Confirm the new address."
+msgstr "Email atualizado. Confirme o novo endereço."
+
+#: lib/pesque_web/account_html.ex:783
+#, elixir-autogen, elixir-format
+msgid "Enter a valid email address."
+msgstr "Informe um endereço de email válido."
+
+#: lib/pesque_web/account_html.ex:82
+#, elixir-autogen, elixir-format
+msgid "Enter the account's email. If it matches an account, a reset code is sent there."
+msgstr "Informe o email da conta. Se ele corresponder a uma conta, um código de redefinição será enviado para lá."
+
+#: lib/pesque_web/account_html.ex:756
+#, elixir-autogen, elixir-format
+msgid "Enter the account's name or email."
+msgstr "Informe o nome ou o email da conta."
+
+#: lib/pesque_web/account_html.ex:780
+#, elixir-autogen, elixir-format
+msgid "Enter the code sent to the account's email."
+msgstr "Informe o código enviado para o email da conta."
+
+#: lib/pesque_web/account_html.ex:58
+#, elixir-autogen, elixir-format
+msgid "Enter the verification code sent to the account's email."
+msgstr "Informe o código de verificação enviado para o email da conta."
+
+#: lib/pesque_web/account_html.ex:684
+#, elixir-autogen, elixir-format
+msgid "Handle updated."
+msgstr "Handle atualizado."
+
+#: lib/pesque_web/account_html.ex:176
+#, elixir-autogen, elixir-format
+msgid "Keep the account's email and password under the account owner's control."
+msgstr "Mantenha o email e a senha sob o controle do dono da conta."
+
+#: lib/pesque_web/account_html.ex:540
+#, elixir-autogen, elixir-format
+msgid "No OAuth apps are signed in to this account."
+msgstr "Nenhum app OAuth está conectado a esta conta."
+
+#: lib/pesque_web/account_html.ex:641
+#, elixir-autogen, elixir-format
+msgid "No app passwords have been created."
+msgstr "Nenhuma app password foi criada."
+
+#: lib/pesque_web/account_html.ex:529
+#: lib/pesque_web/account_html.ex:530
+#, elixir-autogen, elixir-format
+msgid "OAuth apps"
+msgstr "apps OAuth"
+
+#: lib/pesque_web/account_html.ex:702
+#, elixir-autogen, elixir-format
+msgid "OAuth session revoked."
+msgstr "Sessão OAuth revogada."
+
+#: lib/pesque_web/account_html.ex:30
+#, elixir-autogen, elixir-format
+msgid "Open the account area with the account's main password."
+msgstr "Abra a área da conta com a senha principal da conta."
+
+#: lib/pesque_web/account_html.ex:226
+#, elixir-autogen, elixir-format
+msgid "Overview"
+msgstr "visão geral"
+
+#: lib/pesque_web/account_html.ex:697
+#, elixir-autogen, elixir-format
+msgid "Password changed. Sign in again."
+msgstr "Senha alterada. Entre novamente."
+
+#: lib/pesque_web/account_html.ex:700
+#, elixir-autogen, elixir-format
+msgid "Password reset. Sign in with the new password."
+msgstr "Senha redefinida. Entre com a nova senha."
+
+#: lib/pesque_web/account_html.ex:400
+#, elixir-autogen, elixir-format
+msgid "Request a code, then enter it to confirm the current address."
+msgstr "Solicite um código e informe-o para confirmar o endereço atual."
+
+#: lib/pesque_web/account_html.ex:420
+#, elixir-autogen, elixir-format
+msgid "Request a code, then enter the new address and the code."
+msgstr "Solicite um código e informe o novo endereço e o código."
+
+#: lib/pesque_web/account_html.ex:200
+#, elixir-autogen, elixir-format
+msgid "Review the apps signed in to this account and the app passwords created for clients."
+msgstr "Veja os apps conectados a esta conta e as app passwords criadas para clientes."
+
+#: lib/pesque_web/account_html.ex:227
+#, elixir-autogen, elixir-format
+msgid "Security"
+msgstr "segurança"
+
+#: lib/pesque_web/account_html.ex:811
+#, elixir-autogen, elixir-format
+msgid "Something went wrong. Check the details and try again."
+msgstr "Algo deu errado. Confira os detalhes e tente novamente."
+
+#: lib/pesque_web/account_html.ex:774
+#: lib/pesque_web/account_html.ex:777
+#, elixir-autogen, elixir-format
+msgid "That code is not valid or has expired. Request a new one."
+msgstr "Esse código não é válido ou expirou. Solicite um novo."
+
+#: lib/pesque_web/account_html.ex:784
+#, elixir-autogen, elixir-format
+msgid "That email already belongs to another account."
+msgstr "Esse email já pertence a outra conta."
+
+#: lib/pesque_web/account_html.ex:768
+#: lib/pesque_web/account_html.ex:771
+#, elixir-autogen, elixir-format
+msgid "That verification code is not valid. Try again."
+msgstr "Esse código de verificação não é válido. Tente novamente."
+
+#: lib/pesque_web/account_html.ex:808
+#, elixir-autogen, elixir-format
+msgid "The OAuth session could not be revoked. Try again."
+msgstr "Não foi possível revogar a sessão OAuth. Tente novamente."
+
+#: lib/pesque_web/account_html.ex:686
+#, elixir-autogen, elixir-format
+msgid "The account is active again."
+msgstr "A conta está ativa novamente."
+
+#: lib/pesque_web/account_html.ex:685
+#, elixir-autogen, elixir-format
+msgid "The account is deactivated."
+msgstr "A conta está desativada."
+
+#: lib/pesque_web/account_html.ex:805
+#, elixir-autogen, elixir-format
+msgid "The app password could not be created. Try again."
+msgstr "Não foi possível criar a app password. Tente novamente."
+
+#: lib/pesque_web/account_html.ex:760
+#, elixir-autogen, elixir-format
+msgid "The current password is not correct."
+msgstr "A senha atual não está correta."
+
+#: lib/pesque_web/account_html.ex:787
+#, elixir-autogen, elixir-format
+msgid "The email two-factor setting could not be changed."
+msgstr "Não foi possível alterar a configuração de verificação em dois fatores por email."
+
+#: lib/pesque_web/account_html.ex:144
+#, elixir-autogen, elixir-format
+msgid "The identity this server hosts, the name it answers to and the data it keeps."
+msgstr "A identidade que este servidor hospeda, o nome ao qual ele responde e os dados que ele mantém."
+
+#: lib/pesque_web/account_html.ex:754
+#, elixir-autogen, elixir-format
+msgid "The name or password is not correct."
+msgstr "O nome ou a senha não estão corretos."
+
+#: lib/pesque_web/account_html.ex:757
+#, elixir-autogen, elixir-format
+msgid "The password is not correct."
+msgstr "A senha não está correta."
+
+#: lib/pesque_web/account_html.ex:765
+#, elixir-autogen, elixir-format
+msgid "The passwords do not match."
+msgstr "As senhas não coincidem."
+
+#: lib/pesque_web/account_html.ex:320
+#, elixir-autogen, elixir-format
+msgid "These codes are read-only here. Share them with people you want to invite."
+msgstr "Estes códigos são somente leitura aqui. Compartilhe-os com quem você quer convidar."
+
+#: lib/pesque_web/account_html.ex:273
+#, elixir-autogen, elixir-format
+msgid "This account has a fixed did:web host, so its handle cannot be changed here."
+msgstr "Esta conta tem um host did:web fixo, então o handle não pode ser alterado aqui."
+
+#: lib/pesque_web/account_html.ex:376
+#, elixir-autogen, elixir-format
+msgid "This account is deactivated. Reactivate it to use the account again."
+msgstr "Esta conta está desativada. Reative-a para usar a conta novamente."
+
+#: lib/pesque_web/account_html.ex:225
+#, elixir-autogen, elixir-format
+msgid "account sections"
+msgstr "seções da conta"
+
+#: lib/pesque_web/account_html.ex:591
+#: lib/pesque_web/account_html.ex:592
+#, elixir-autogen, elixir-format
+msgid "app passwords"
+msgstr "app passwords"
+
+#: lib/pesque_web/account_apps_controller.ex:84
+#: lib/pesque_web/account_html.ex:199
+#, elixir-autogen, elixir-format
+msgid "apps"
+msgstr "apps"
+
+#: lib/pesque_web/account_html.ex:93
+#: lib/pesque_web/account_html.ex:120
+#, elixir-autogen, elixir-format
+msgid "back to sign in"
+msgstr "voltar para entrar"
+
+#: lib/pesque_web/account_html.ex:419
+#, elixir-autogen, elixir-format
+msgid "change email"
+msgstr "alterar email"
+
+#: lib/pesque_web/account_html.ex:519
+#, elixir-autogen, elixir-format
+msgid "change password"
+msgstr "alterar senha"
+
+#: lib/pesque_web/account_html.ex:555
+#, elixir-autogen, elixir-format
+msgid "client ID"
+msgstr "ID do cliente"
+
+#: lib/pesque_web/account_html.ex:399
+#: lib/pesque_web/account_html.ex:414
+#, elixir-autogen, elixir-format
+msgid "confirm email"
+msgstr "confirmar email"
+
+#: lib/pesque_web/account_html.ex:515
+#, elixir-autogen, elixir-format
+msgid "confirm new password"
+msgstr "confirmar nova senha"
+
+#: lib/pesque_web/account_html.ex:410
+#, elixir-autogen, elixir-format
+msgid "confirmation code"
+msgstr "código de confirmação"
+
+#: lib/pesque_web/account_html.ex:820
+#, elixir-autogen, elixir-format
+msgid "confirmed"
+msgstr "confirmado"
+
+#: lib/pesque_web/account_html.ex:557
+#, elixir-autogen, elixir-format
+msgid "connected"
+msgstr "conectado em"
+
+#: lib/pesque_web/account_html.ex:605
+#, elixir-autogen, elixir-format
+msgid "create app password"
+msgstr "criar app password"
+
+#: lib/pesque_web/account_html.ex:656
+#, elixir-autogen, elixir-format
+msgid "created"
+msgstr "criada em"
+
+#: lib/pesque_web/account_html.ex:395
+#, elixir-autogen, elixir-format
+msgid "current email"
+msgstr "email atual"
+
+#: lib/pesque_web/account_html.ex:506
+#, elixir-autogen, elixir-format
+msgid "current password"
+msgstr "senha atual"
+
+#: lib/pesque_web/account_html.ex:332
+#, elixir-autogen, elixir-format
+msgid "danger zone"
+msgstr "zona de perigo"
+
+#: lib/pesque_web/account_html.ex:151
+#, elixir-autogen, elixir-format
+msgid "data"
+msgstr "dados"
+
+#: lib/pesque_web/account_html.ex:369
+#, elixir-autogen, elixir-format
+msgid "deactivate account"
+msgstr "desativar conta"
+
+#: lib/pesque_web/account_html.ex:375
+#: lib/pesque_web/account_html.ex:818
+#, elixir-autogen, elixir-format
+msgid "deactivated"
+msgstr "desativada"
+
+#: lib/pesque_web/account_html.ex:335
+#, elixir-autogen, elixir-format
+msgid "delete account"
+msgstr "excluir conta"
+
+#: lib/pesque_web/account_html.ex:354
+#, elixir-autogen, elixir-format
+msgid "delete account permanently"
+msgstr "excluir conta permanentemente"
+
+#: lib/pesque_web/account_html.ex:346
+#, elixir-autogen, elixir-format
+msgid "deletion code"
+msgstr "código de exclusão"
+
+#: lib/pesque_web/account_html.ex:480
+#, elixir-autogen, elixir-format
+msgid "disable email two-factor"
+msgstr "desativar verificação em dois fatores por email"
+
+#: lib/pesque_web/account_html.ex:824
+#, elixir-autogen, elixir-format
+msgid "disabled"
+msgstr "desativada"
+
+#: lib/pesque_web/account_html.ex:154
+#, elixir-autogen, elixir-format
+msgid "download data (.car)"
+msgstr "baixar dados (.car)"
+
+#: lib/pesque_web/account_html.ex:434
+#, elixir-autogen, elixir-format
+msgid "email change code"
+msgstr "código de alteração de email"
+
+#: lib/pesque_web/account_html.ex:254
+#: lib/pesque_web/account_html.ex:396
+#, elixir-autogen, elixir-format
+msgid "email status"
+msgstr "status do email"
+
+#: lib/pesque_web/account_html.ex:452
+#: lib/pesque_web/account_html.ex:453
+#, elixir-autogen, elixir-format
+msgid "email two-factor"
+msgstr "verificação em dois fatores por email"
+
+#: lib/pesque_web/account_html.ex:492
+#, elixir-autogen, elixir-format
+msgid "enable email two-factor"
+msgstr "ativar verificação em dois fatores por email"
+
+#: lib/pesque_web/account_html.ex:823
+#, elixir-autogen, elixir-format
+msgid "enabled"
+msgstr "ativada"
+
+#: lib/pesque_web/account_html.ex:558
+#, elixir-autogen, elixir-format
+msgid "expiry"
+msgstr "expira em"
+
+#: lib/pesque_web/account_auth_controller.ex:151
+#: lib/pesque_web/account_html.ex:81
+#, elixir-autogen, elixir-format
+msgid "forgot password"
+msgstr "esqueci a senha"
+
+#: lib/pesque_web/account_html.ex:43
+#, elixir-autogen, elixir-format
+msgid "forgot password?"
+msgstr "esqueceu a senha?"
+
+#: lib/pesque_web/account_html.ex:271
+#: lib/pesque_web/account_html.ex:291
+#, elixir-autogen, elixir-format
+msgid "handle domain"
+msgstr "domínio do handle"
+
+#: lib/pesque_web/account_html.ex:319
+#, elixir-autogen, elixir-format
+msgid "invite codes"
+msgstr "códigos de convite"
+
+#: lib/pesque_web/account_html.ex:222
+#, elixir-autogen, elixir-format
+msgid "log out"
+msgstr "sair"
+
+#: lib/pesque_web/page_html.ex:133
+#: lib/pesque_web/signup_html.ex:95
+#, elixir-autogen, elixir-format
+msgid "manage account"
+msgstr "gerenciar conta"
+
+#: lib/pesque_web/account_html.ex:287
+#: lib/pesque_web/account_html.ex:597
+#, elixir-autogen, elixir-format
+msgid "name"
+msgstr "nome"
+
+#: lib/pesque_web/account_html.ex:36
+#, elixir-autogen, elixir-format
+msgid "name or email"
+msgstr "nome ou email"
+
+#: lib/pesque_web/account_html.ex:626
+#: lib/pesque_web/account_html.ex:629
+#, elixir-autogen, elixir-format
+msgid "new app password"
+msgstr "nova app password"
+
+#: lib/pesque_web/account_html.ex:430
+#, elixir-autogen, elixir-format
+msgid "new email"
+msgstr "novo email"
+
+#: lib/pesque_web/account_html.ex:114
+#: lib/pesque_web/account_html.ex:510
+#, elixir-autogen, elixir-format
+msgid "new password"
+msgstr "nova senha"
+
+#: lib/pesque_web/account_html.ex:143
+#, elixir-autogen, elixir-format
+msgid "overview"
+msgstr "visão geral"
+
+#: lib/pesque_web/account_html.ex:40
+#: lib/pesque_web/account_html.ex:350
+#: lib/pesque_web/account_html.ex:500
+#: lib/pesque_web/account_html.ex:501
+#, elixir-autogen, elixir-format
+msgid "password"
+msgstr "senha"
+
+#: lib/pesque_web/account_html.ex:602
+#: lib/pesque_web/account_html.ex:826
+#, elixir-autogen, elixir-format
+msgid "privileged"
+msgstr "privilegiada"
+
+#: lib/pesque_web/account_html.ex:380
+#, elixir-autogen, elixir-format
+msgid "reactivate account"
+msgstr "reativar conta"
+
+#: lib/pesque_web/account_html.ex:340
+#, elixir-autogen, elixir-format
+msgid "request deletion code"
+msgstr "solicitar código de exclusão"
+
+#: lib/pesque_web/account_html.ex:424
+#, elixir-autogen, elixir-format
+msgid "request email change code"
+msgstr "solicitar código de alteração de email"
+
+#: lib/pesque_web/account_html.ex:404
+#, elixir-autogen, elixir-format
+msgid "request email confirmation code"
+msgstr "solicitar código de confirmação de email"
+
+#: lib/pesque_web/account_auth_controller.ex:162
+#: lib/pesque_web/account_html.ex:106
+#: lib/pesque_web/account_html.ex:119
+#, elixir-autogen, elixir-format
+msgid "reset password"
+msgstr "redefinir senha"
+
+#: lib/pesque_web/account_html.ex:563
+#: lib/pesque_web/account_html.ex:661
+#, elixir-autogen, elixir-format
+msgid "revoke"
+msgstr "revogar"
+
+#: lib/pesque_web/account_html.ex:583
+#, elixir-autogen, elixir-format
+msgid "revoke all OAuth sessions"
+msgstr "revogar todas as sessões OAuth"
+
+#: lib/pesque_web/account_html.ex:556
+#, elixir-autogen, elixir-format
+msgid "scope"
+msgstr "escopo"
+
+#: lib/pesque_web/account_html.ex:175
+#: lib/pesque_web/account_security_controller.ex:155
+#, elixir-autogen, elixir-format
+msgid "security"
+msgstr "segurança"
+
+#: lib/pesque_web/account_html.ex:92
+#, elixir-autogen, elixir-format
+msgid "send reset code"
+msgstr "enviar código de redefinição"
+
+#: lib/pesque_web/account_auth_controller.ex:140
+#: lib/pesque_web/account_html.ex:29
+#: lib/pesque_web/account_html.ex:45
+#, elixir-autogen, elixir-format
+msgid "sign in"
+msgstr "entrar"
+
+#: lib/pesque_web/account_html.ex:827
+#, elixir-autogen, elixir-format
+msgid "standard"
+msgstr "padrão"
+
+#: lib/pesque_web/account_html.ex:821
+#, elixir-autogen, elixir-format
+msgid "unconfirmed"
+msgstr "não confirmado"
+
+#: lib/pesque_web/account_html.ex:438
+#, elixir-autogen, elixir-format
+msgid "update email"
+msgstr "atualizar email"
+
+#: lib/pesque_web/account_html.ex:297
+#, elixir-autogen, elixir-format
+msgid "update handle"
+msgstr "atualizar handle"
+
+#: lib/pesque_web/account_html.ex:57
+#: lib/pesque_web/account_html.ex:64
+#: lib/pesque_web/account_html.ex:476
+#, elixir-autogen, elixir-format
+msgid "verification code"
+msgstr "código de verificação"
+
+#: lib/pesque_web/account_html.ex:68
+#, elixir-autogen, elixir-format
+msgid "verify"
+msgstr "verificar"

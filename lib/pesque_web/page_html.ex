@@ -129,7 +129,8 @@ defmodule PesqueWeb.PageHTML do
     [
       migrate_link(mode),
       signup_link(mode),
-      ~s(<a class="btn" href="https://bsky.app">#{gettext("open a client")} #{arrow_icon()}</a>)
+      ~s(<a class="btn" href="https://bsky.app">#{gettext("open a client")} #{arrow_icon()}</a>),
+      ~s(<a class="btn" href="/account">#{gettext("manage account")}</a>)
     ]
     |> Enum.reject(&(&1 == ""))
     |> Enum.join("\n        ")

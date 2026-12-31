@@ -416,6 +416,53 @@ defmodule Pesque.OAuth do
   end
 
   @doc """
+  The live sessions an account holds, one map per session_id.
+
+  Revoked and expired rows are left out. Access and refresh rows are grouped,
+  with the earliest insertion and latest expiry, newest session first.
+  """
+  def list_sessions(did) when is_binary(did) do
+    now = now()
+
+    from(t in Token,
+      where: t.did == ^did and t.revoked == false and t.expires_at > ^now
+    )
+    |> Repo.all()
+    |> Enum.group_by(& &1.session_id)
+    |> Enum.map(fn {session_id, tokens} ->
+      newest = Enum.max_by(tokens, &DateTime.to_unix(&1.inserted_at, :microsecond))
+      oldest = Enum.min_by(tokens, &DateTime.to_unix(&1.inserted_at, :microsecond))
+      latest = Enum.max_by(tokens, &DateTime.to_unix(&1.expires_at, :microsecond))
+
+      %{
+        session_id: session_id,
+        client_id: newest.client_id,
+        scope: newest.scope,
+        inserted_at: oldest.inserted_at,
+        expires_at: latest.expires_at,
+        newest_at: DateTime.to_unix(newest.inserted_at, :microsecond)
+      }
+    end)
+    |> Enum.sort_by(&{&1.newest_at, &1.session_id}, :desc)
+    |> Enum.map(&Map.delete(&1, :newest_at))
+  end
+
+  @doc """
+  Revokes one account's session without touching any other account's rows.
+
+  Answers `{:ok, count}`, the number of unrevoked rows marked.
+  """
+  def revoke_session(did, session_id) when is_binary(did) and is_binary(session_id) do
+    {count, _} =
+      from(t in Token,
+        where: t.did == ^did and t.session_id == ^session_id and t.revoked == false
+      )
+      |> Repo.update_all(set: [revoked: true])
+
+    {:ok, count}
+  end
+
+  @doc """
   The claims a live access token carries, or {:error, :invalid_token}.
 
   The signature is checked against this server's published key, then the jti is

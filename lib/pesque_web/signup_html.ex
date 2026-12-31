@@ -92,6 +92,7 @@ defmodule PesqueWeb.SignupHTML do
       </section>
       <div class="cta">
         <a class="btn primary" href="https://bsky.app">#{gettext("open the app")} #{arrow_icon()}</a>
+        <a class="btn" href="/account">#{gettext("manage account")}</a>
         <a class="btn" href="/">#{gettext("about this server")}</a>
       </div>
     </div>

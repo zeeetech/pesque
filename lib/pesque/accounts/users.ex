@@ -10,6 +10,7 @@ defmodule Pesque.Accounts.Users do
   alias Pesque.Accounts.Token
   alias Pesque.Accounts.Tokens
   alias Pesque.Accounts.User
+  alias Pesque.Accounts.WebSession
   alias Pesque.Base32
   alias Pesque.Did
   alias Pesque.EventFrames
@@ -396,6 +397,7 @@ defmodule Pesque.Accounts.Users do
 
   defp revoke_sessions(did) do
     Repo.delete_all(from t in RefreshToken, where: t.did == ^did)
+    Repo.delete_all(from s in WebSession, where: s.did == ^did)
     _ = OAuth.revoke_all(did)
     :ok
   end
@@ -841,8 +843,10 @@ defmodule Pesque.Accounts.Users do
     }
   end
 
-  def request_account_delete(%User{did: did}) do
-    Tokens.issue(:account_delete, did, @deletion_token_ttl_seconds)
+  def request_account_delete(%User{} = user) do
+    with {:ok, issued} <- Tokens.issue(:account_delete, user.did, @deletion_token_ttl_seconds) do
+      Delivery.deliver(user, :account_delete, issued)
+    end
   end
 
   def delete_account(%User{} = user, did, password, token) do
@@ -874,6 +878,7 @@ defmodule Pesque.Accounts.Users do
             RepoStore.delete_repo_data!(user.did)
             Pesque.Space.Store.delete_account_space_data!(user.did)
             Repo.delete_all(from t in RefreshToken, where: t.did == ^user.did)
+            Repo.delete_all(from s in WebSession, where: s.did == ^user.did)
             Repo.delete_all(from t in Token, where: t.did == ^user.did)
             Repo.delete_all(from p in AppPassword, where: p.did == ^user.did)
             Repo.delete_all(from t in OAuthToken, where: t.did == ^user.did)

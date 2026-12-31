@@ -64,6 +64,22 @@ defmodule PesqueWeb.Router do
     plug PesqueWeb.Plugs.RateLimit, bucket: :migrate, limit: 30, window: 3_600_000
   end
 
+  # Browser authentication is reachable without an account, so it gets its own
+  # bucket. A sign-in attempt spends argon2, and recovery mints a token, so a
+  # budget sized for page reads is not the right one for either.
+  pipeline :account_auth_limits do
+    plug PesqueWeb.Plugs.RateLimit, bucket: :account_auth, limit: 30, window: 3_600_000
+  end
+
+  pipeline :account_browser do
+    plug PesqueWeb.Plugs.AccountSession
+  end
+
+  pipeline :account_required do
+    plug PesqueWeb.Plugs.AccountSession
+    plug PesqueWeb.Plugs.RequireAccount
+  end
+
   # The spec puts no limit on writes, so this number is ours: a write is the
   # expensive request on this server (MST rebuild, a signature, an fsync, and
   # SQLite's single writer lock held for the lot), the one a client loop can
@@ -427,5 +443,55 @@ defmodule PesqueWeb.Router do
 
     post "/migrate", MigrateController, :create
     post "/migrate/:token/code", MigrateController, :submit_code
+  end
+
+  # The account pages are browser forms, so every answer is uncached and every
+  # mutation is a POST. Sign-in and recovery are reachable without a session;
+  # the rest require one and are split into reads and writes like the protocol
+  # surface.
+  scope "/account", PesqueWeb do
+    pipe_through [:read_limits, :account_browser]
+
+    get "/login", AccountAuthController, :login
+    get "/forgot-password", AccountAuthController, :forgot_password
+    get "/reset-password", AccountAuthController, :reset_password
+  end
+
+  scope "/account", PesqueWeb do
+    pipe_through [:account_auth_limits, :account_browser]
+
+    post "/login", AccountAuthController, :login
+    post "/forgot-password", AccountAuthController, :request_password_reset
+    post "/reset-password", AccountAuthController, :reset_password_with_token
+  end
+
+  scope "/account", PesqueWeb do
+    pipe_through [:read_limits, :account_required]
+
+    get "/", AccountController, :show
+    get "/security", AccountSecurityController, :show
+    get "/apps", AccountAppsController, :show
+    get "/export", AccountController, :export
+  end
+
+  scope "/account", PesqueWeb do
+    pipe_through [:write_limits, :account_required]
+
+    post "/logout", AccountAuthController, :logout
+    post "/handle", AccountController, :handle
+    post "/deactivate", AccountController, :deactivate
+    post "/activate", AccountController, :activate
+    post "/delete/request", AccountController, :request_delete
+    post "/delete", AccountController, :delete
+    post "/email/confirm/request", AccountSecurityController, :request_email_confirmation
+    post "/email/confirm", AccountSecurityController, :confirm_email
+    post "/email/update/request", AccountSecurityController, :request_email_update
+    post "/email/update", AccountSecurityController, :update_email
+    post "/email/2fa", AccountSecurityController, :update_email_factor
+    post "/password", AccountSecurityController, :update_password
+    post "/oauth/revoke", AccountAppsController, :revoke_oauth
+    post "/oauth/revoke-all", AccountAppsController, :revoke_all_oauth
+    post "/app-passwords", AccountAppsController, :create_app_password
+    post "/app-passwords/revoke", AccountAppsController, :revoke_app_password
   end
 end
