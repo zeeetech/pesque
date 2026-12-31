@@ -2,10 +2,11 @@ defmodule PesqueWeb.Xrpc.ProxyController do
   @moduledoc """
   The catch-all for XRPC methods this server does not implement.
 
-  A call naming a target with `atproto-proxy` is forwarded to that service; a
-  call naming none is `501 MethodNotImplemented`, exactly as a server with no
-  default AppView should answer. The upstream's own status is passed through,
-  so a 404, 403 or 429 from the target reaches the client as one.
+  An explicit `atproto-proxy` target wins. Without one, a configured
+  `default_appview` forwards only `app.bsky.*` methods. With no applicable
+  target the response is `501 MethodNotImplemented`. The upstream's own status
+  is passed through, so a 404, 403 or 429 from the target reaches the client as
+  one.
   """
 
   use Phoenix.Controller, formats: [:json]

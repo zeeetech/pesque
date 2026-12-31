@@ -1,6 +1,7 @@
 defmodule Pesque.Entryway do
   @moduledoc """
-  Forwarding an XRPC call to the service a client named with atproto-proxy.
+  Forwarding an XRPC call to the service a client named with atproto-proxy, or
+  to the configured default AppView for an unproxied `app.bsky.*` call.
 
   This is the shell around `Pesque.Entryway.Proxy`: it resolves the target DID,
   finds the named service in its document, mints a service-auth token for the
@@ -23,13 +24,17 @@ defmodule Pesque.Entryway do
   @doc """
   Forwards `call` on behalf of `did`, the authenticated account.
 
+  The target comes from `call.proxy`; when it is absent, an `app.bsky.*` call
+  may use `opts[:default_appview]`, falling back to `Pesque.default_appview/0`.
+
   Answers `{:ok, %Response{}}` with the upstream's answer, or `{:error, reason}`
   for anything that stopped the call before the target answered.
   """
-  @spec forward(Call.t(), String.t()) :: {:ok, Response.t()} | {:error, term()}
-  def forward(%Call{} = call, did) when is_binary(did) do
-    with {:ok, target} <- Proxy.parse_header(call.proxy),
-         true <- Proxy.valid_nsid?(call.nsid) || {:error, :invalid_nsid},
+  @spec forward(Call.t(), String.t(), keyword()) :: {:ok, Response.t()} | {:error, term()}
+  def forward(%Call{} = call, did, opts \\ []) when is_binary(did) and is_list(opts) do
+    default_appview = Keyword.get(opts, :default_appview, Pesque.default_appview())
+
+    with {:ok, target} <- Proxy.resolve_target(call.proxy, call.nsid, default_appview),
          {:ok, document} <- resolve(target.did),
          {:ok, endpoint} <- Proxy.select_service(document, target.service_id),
          {:ok, token} <- mint(did, target.did, call.nsid),

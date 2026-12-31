@@ -109,12 +109,13 @@ The flake module runs the same pinned image under systemd, generates `pesque.con
     crawler = [ "https://bsky.network" ];
     settings = {
       blob_upload_limit = "104857600";
+      default_appview = "did:web:api.bsky.app#bsky_appview";
     };
   };
 }
 ```
 
-Set an explicit image tag or digest; `latest` is refused. `scheme`, `hostname`, `mode`, `handleDomains`, `registration` and `crawler` become configuration keys; `handleDomain` remains available for one domain. `settings` passes other Pesque settings through, including limits, legal links, `admin_dids` and `trusted_proxies`. Set `crawler` to relay base URLs to announce the server at boot. Run `sudo pesque doctor` as a federation preflight.
+Set an explicit image tag or digest; `latest` is refused. `scheme`, `hostname`, `mode`, `handleDomains`, `registration` and `crawler` become configuration keys; `handleDomain` remains available for one domain. `settings` passes other Pesque settings through, including limits, legal links, `admin_dids`, `trusted_proxies` and `default_appview`. Set `crawler` to relay base URLs to announce the server at boot. Run `sudo pesque doctor` as a federation preflight.
 
 For SMTP on NixOS, put the non-secret relay settings in `settings` and pass a
 sops-nix runtime path through `smtpPasswordFile`. Do not use
@@ -232,6 +233,7 @@ data_dir = /data
 | `crawler` | empty | Comma-separated relay base URLs announced at boot |
 | `plc_directory` | `https://plc.directory` | Directory for newly minted `did:plc` accounts |
 | `lexicon_aggregator` | empty | HTTPS base URL for non-vendored permission sets |
+| `default_appview` | empty | AppView `did#serviceId` for unproxied `app.bsky.*` calls; an explicit `atproto-proxy` header wins |
 | `blob_upload_limit` | `5242880` (5 MiB) | Max `uploadBlob` size; advertised by `describeServer` |
 | `repo_import_limit` | `52428800` (50 MiB) | Max `importRepo` request body |
 | `sync_blocks_limit` | `16777216` (16 MiB) | Max combined `getBlocks` payload |

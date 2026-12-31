@@ -126,6 +126,20 @@ defmodule Pesque.EntrywayTest do
     refute_received {:fetch, _, _, _, _, _}
   end
 
+  test "an unproxied app.bsky call can use a default appview", %{user: user} do
+    assert {:ok, %Response{status: 200}} =
+             Entryway.forward(call(%{proxy: nil}), user.did,
+               default_appview: @target <> "#bsky_appview"
+             )
+
+    assert_received {:directory, @target}
+    assert_received {:fetch, _uri, :get, headers, nil, _opts}
+
+    claims = headers |> authorization_token() |> decode_claims()
+    assert claims["aud"] == @target
+    assert claims["lxm"] == @nsid
+  end
+
   test "an invalid method name is answered before anything is resolved", %{user: user} do
     assert Entryway.forward(call(%{nsid: "not-an-nsid"}), user.did) == {:error, :invalid_nsid}
     refute_received {:directory, _}

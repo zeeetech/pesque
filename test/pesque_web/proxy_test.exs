@@ -43,6 +43,8 @@ defmodule PesqueWeb.ProxyTest do
   end
 
   setup do
+    previous_default_appview = Application.fetch_env(:pesque, :default_appview)
+    Application.put_env(:pesque, :default_appview, nil)
     :persistent_term.put(:proxy_web_test_pid, self())
     :persistent_term.put(:proxy_web_test_document, {:ok, document()})
     Application.put_env(:pesque, :did_resolver_directory, Directory)
@@ -54,6 +56,11 @@ defmodule PesqueWeb.ProxyTest do
       :persistent_term.erase(:proxy_web_test_response)
       Application.delete_env(:pesque, :did_resolver_directory)
       Application.delete_env(:pesque, :entryway_fetch)
+
+      case previous_default_appview do
+        {:ok, value} -> Application.put_env(:pesque, :default_appview, value)
+        :error -> Application.delete_env(:pesque, :default_appview)
+      end
     end)
 
     %{user: insert_account("proxy")}
@@ -88,6 +95,73 @@ defmodule PesqueWeb.ProxyTest do
     assert conn.resp_body == ~s({"ok":true})
     assert get_resp_header(conn, "content-type") == ["application/json"]
     assert get_resp_header(conn, "x-secret") == []
+  end
+
+  test "an unproxied app.bsky call uses the configured default appview", %{user: user} do
+    Application.put_env(:pesque, :default_appview, @target <> "#bsky_appview")
+
+    conn = request(:get, "/xrpc/app.bsky.feed.getTimeline", nil, token(user), [])
+
+    assert conn.status == 200
+    assert conn.resp_body == "{}"
+    assert_received {:directory, @target}
+    assert_received {:fetch, uri, :get, headers, nil}
+    assert URI.to_string(uri) == @endpoint <> "/xrpc/app.bsky.feed.getTimeline"
+
+    assert {"authorization", "Bearer " <> service_token} =
+             List.keyfind(headers, "authorization", 0)
+
+    assert service_token != token(user)
+  end
+
+  test "an explicit proxy target still wins over the default", %{user: user} do
+    Application.put_env(
+      :pesque,
+      :default_appview,
+      "did:web:unresolved.example#bsky_appview"
+    )
+
+    conn =
+      request(:get, "/xrpc/app.bsky.feed.getTimeline", nil, token(user), [proxy_header()])
+
+    assert conn.status == 200
+    assert_received {:directory, @target}
+  end
+
+  test "a malformed explicit proxy header does not fall back to the default", %{user: user} do
+    Application.put_env(:pesque, :default_appview, @target <> "#bsky_appview")
+
+    conn =
+      request(:get, "/xrpc/app.bsky.feed.getTimeline", nil, token(user), [
+        {"atproto-proxy", "not-a-did"}
+      ])
+
+    assert conn.status == 400
+    assert JSON.decode!(conn.resp_body)["error"] == "InvalidRequest"
+    refute_received {:fetch, _, _, _, _}
+  end
+
+  test "the default appview does not capture other XRPC namespaces", %{user: user} do
+    Application.put_env(:pesque, :default_appview, @target <> "#bsky_appview")
+
+    for path <- [
+          "/xrpc/chat.bsky.convo.getMessages",
+          "/xrpc/com.atproto.unknown.method"
+        ] do
+      conn = request(:get, path, nil, token(user), [])
+      assert conn.status == 501
+    end
+
+    refute_received {:fetch, _, _, _, _}
+  end
+
+  test "the default appview still requires authentication" do
+    Application.put_env(:pesque, :default_appview, @target <> "#bsky_appview")
+
+    conn = request(:get, "/xrpc/app.bsky.feed.getTimeline", nil, nil, [])
+
+    assert conn.status == 401
+    refute_received {:fetch, _, _, _, _}
   end
 
   test "an upstream error status is passed through", %{user: user} do

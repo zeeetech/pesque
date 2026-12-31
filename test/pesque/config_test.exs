@@ -77,11 +77,47 @@ defmodule Pesque.ConfigTest do
       assert settings.firehose_ip_connection_limit == 4
       assert settings.firehose_global_connection_limit == 8
       assert settings.proxy_response_limit == 8_388_608
+      assert settings.default_appview == nil
+      assert Config.source_config!(path)[:default_appview] == nil
       assert settings.trusted_proxies == [{127, 0, 0, 1}, {0, 0, 0, 0, 0, 0, 0, 1}]
 
       assert Keyword.take(Config.settings(settings), [:trusted_proxies]) == [
                trusted_proxies: ["127.0.0.1", "::1"]
              ]
+    end
+
+    test "configures a default appview as a did and service id" do
+      path =
+        file("""
+        url_scheme = https
+        hostname = pds.example.com
+        port = 4000
+        data_dir = /data
+        default_appview = did:web:api.bsky.app#bsky_appview
+        """)
+
+      assert {:ok, effective} = Config.effective(path)
+      assert effective.default_appview == "did:web:api.bsky.app#bsky_appview"
+
+      assert Config.source_config!(path)[:default_appview] ==
+               "did:web:api.bsky.app#bsky_appview"
+
+      assert Config.settings(effective)[:default_appview] ==
+               "did:web:api.bsky.app#bsky_appview"
+    end
+
+    test "rejects a default appview that is not a did and service id" do
+      path =
+        file("""
+        url_scheme = https
+        hostname = pds.example.com
+        port = 4000
+        data_dir = /data
+        default_appview = https://api.bsky.app
+        """)
+
+      assert {:error, errors} = Config.effective(path)
+      assert errors.default_appview =~ "line 5"
     end
 
     test "parses trusted proxy addresses and CIDRs" do

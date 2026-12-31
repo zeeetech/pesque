@@ -24,6 +24,7 @@ defmodule Pesque.Config do
           crawler: list(URI.t()),
           plc_directory: URI.t(),
           lexicon_aggregator: URI.t() | nil,
+          default_appview: String.t() | nil,
           blob_upload_limit: integer,
           repo_import_limit: integer,
           sync_blocks_limit: integer,
@@ -53,6 +54,7 @@ defmodule Pesque.Config do
   @host_expectation "is invalid"
   @email_expectation "must be an email address"
   @lexicon_expectation "must be an https URL or empty"
+  @default_appview_expectation "must be a did#serviceId reference or empty"
   @default_trusted_proxies [{127, 0, 0, 1}, {0, 0, 0, 0, 0, 0, 0, 1}]
   @smtp_timeout 15_000
   @tls_versions [:"tlsv1.2", :"tlsv1.3"]
@@ -87,7 +89,7 @@ defmodule Pesque.Config do
 
   @required ~w(url_scheme hostname port data_dir)a
 
-  @fields ~w(mode handle_domain handle_domains registration crawler plc_directory lexicon_aggregator blob_upload_limit repo_import_limit sync_blocks_limit firehose_replay_limit firehose_pending_frame_limit firehose_pending_byte_limit firehose_connection_rate_limit firehose_ip_connection_limit firehose_global_connection_limit proxy_timeout proxy_response_limit admin_dids privacy_policy_url terms_of_service_url trusted_proxies)a ++
+  @fields ~w(mode handle_domain handle_domains registration crawler plc_directory lexicon_aggregator default_appview blob_upload_limit repo_import_limit sync_blocks_limit firehose_replay_limit firehose_pending_frame_limit firehose_pending_byte_limit firehose_connection_rate_limit firehose_ip_connection_limit firehose_global_connection_limit proxy_timeout proxy_response_limit admin_dids privacy_policy_url terms_of_service_url trusted_proxies)a ++
             ~w(email_delivery email_from smtp_host smtp_port smtp_username smtp_password smtp_password_file smtp_tls)a ++
             @required
 
@@ -105,6 +107,7 @@ defmodule Pesque.Config do
     field :crawler, {:array, __MODULE__.URI}, default: []
     field :plc_directory, __MODULE__.URI, default: "https://plc.directory"
     field :lexicon_aggregator, __MODULE__.URI
+    field :default_appview, :string
     field :blob_upload_limit, :integer, default: 5_242_880
     field :repo_import_limit, :integer, default: 52_428_800
     field :sync_blocks_limit, :integer, default: 16_777_216
@@ -232,6 +235,7 @@ defmodule Pesque.Config do
       crawler: Enum.map(settings.crawler, &url/1),
       plc_directory: url(settings.plc_directory),
       lexicon_aggregator: url(settings.lexicon_aggregator),
+      default_appview: settings.default_appview,
       blob_upload_limit: settings.blob_upload_limit,
       repo_import_limit: settings.repo_import_limit,
       sync_blocks_limit: settings.sync_blocks_limit,
@@ -354,6 +358,7 @@ defmodule Pesque.Config do
         registration: settings.registration,
         plc_directory: url(settings.plc_directory),
         lexicon_aggregator: url(settings.lexicon_aggregator),
+        default_appview: settings.default_appview,
         crawlers: Enum.map(settings.crawler, &url/1),
         blob_max_bytes: settings.blob_upload_limit,
         repo_import_max_bytes: settings.repo_import_limit,
@@ -482,6 +487,7 @@ defmodule Pesque.Config do
     |> validate_change(:handle_domain, &validate_host/2)
     |> validate_change(:handle_domains, &validate_hosts/2)
     |> update_change(:lexicon_aggregator, &empty_to_nil/1)
+    |> update_change(:default_appview, &empty_to_nil/1)
     |> validate_required(@required)
     |> validate_number(:port,
       greater_than_or_equal_to: 1,
@@ -515,6 +521,7 @@ defmodule Pesque.Config do
       _, %URI{scheme: "https"} -> []
       _, _ -> [@lexicon_expectation]
     end)
+    |> validate_change(:default_appview, &validate_default_appview/2)
     |> maybe_put_handle_domains()
   end
 
@@ -523,6 +530,15 @@ defmodule Pesque.Config do
       []
     else
       [email_from: @email_expectation]
+    end
+  end
+
+  defp validate_default_appview(_field, nil), do: []
+
+  defp validate_default_appview(field, appview) do
+    case Pesque.Entryway.Proxy.parse_header(appview) do
+      {:ok, _} -> []
+      {:error, _reason} -> [{field, @default_appview_expectation}]
     end
   end
 
@@ -536,6 +552,7 @@ defmodule Pesque.Config do
     end
   end
 
+  defp empty_to_nil(""), do: nil
   defp empty_to_nil(%URI{scheme: nil, host: nil, path: path}) when path in [nil, ""], do: nil
   defp empty_to_nil(uri), do: uri
 
@@ -632,6 +649,19 @@ defmodule Pesque.Config do
   end
 
   defp parse_line(line) do
+    case String.split(line, "=", parts: 2) do
+      [key, value] ->
+        case String.trim(key) do
+          "default_appview" -> build("default_appview", String.trim(value))
+          _other -> parse_line_comment(line)
+        end
+
+      [_no_equals] ->
+        parse_line_comment(line)
+    end
+  end
+
+  defp parse_line_comment(line) do
     [before | _comment] = String.split(line, "#", parts: 2)
 
     case String.split(before, "=", parts: 2) do

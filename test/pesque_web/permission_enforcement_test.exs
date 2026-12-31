@@ -33,6 +33,8 @@ defmodule PesqueWeb.PermissionEnforcementTest do
 
   setup do
     user = create_repo_account("alice")
+    previous_default_appview = Application.fetch_env(:pesque, :default_appview)
+    Application.put_env(:pesque, :default_appview, nil)
 
     # The proxy needs a target that resolves and answers, so the resolver and
     # fetcher are injected the way the proxy suite does it.
@@ -46,6 +48,11 @@ defmodule PesqueWeb.PermissionEnforcementTest do
       :persistent_term.erase(:permission_enforcement_documents)
       Application.delete_env(:pesque, :did_resolver_directory)
       Application.delete_env(:pesque, :entryway_fetch)
+
+      case previous_default_appview do
+        {:ok, value} -> Application.put_env(:pesque, :default_appview, value)
+        :error -> Application.delete_env(:pesque, :default_appview)
+      end
     end)
 
     tangled =
@@ -577,6 +584,32 @@ defmodule PesqueWeb.PermissionEnforcementTest do
 
     assert conn.status == 400
     assert Client.json(conn)["error"] == "InvalidRequest"
+  end
+
+  test "the default appview is the audience checked for an unproxied call", ctx do
+    Application.put_env(:pesque, :default_appview, @target <> "#bsky_appview")
+    path = "/xrpc/app.bsky.feed.getTimeline"
+
+    assert proxy(ctx.generic, path, nil).status == 200
+    assert proxy(ctx.app_token, path, nil).status == 200
+
+    scoped =
+      oauth_token(
+        ctx.user,
+        "atproto rpc:app.bsky.feed.getTimeline?aud=#{@target}%23bsky_appview"
+      )
+
+    assert proxy(scoped, path, nil).status == 200
+
+    for sess <- [ctx.atproto, ctx.proxy] do
+      conn = proxy(sess, path, nil)
+
+      assert conn.status == 403
+      assert Client.json(conn)["error"] == "InsufficientScope"
+
+      assert Client.json(conn)["message"] ==
+               "this token does not grant rpc:app.bsky.feed.getTimeline?aud=#{@target}%23bsky_appview"
+    end
   end
 
   # The legacy session token is one scope that reaches everything.

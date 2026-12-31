@@ -386,10 +386,10 @@ defmodule PesqueWeb.Router do
     post "/com.atproto.memberspace.removeMembers", SpaceController, :remove_members
   end
 
-  # Everything else: a method this server does not implement. A call naming a
-  # target with atproto-proxy is forwarded to it; a call naming none is 501.
-  # This runs behind auth, so an unauthenticated unknown method answers 401 and
-  # an authenticated one with no header answers 501. It must stay last.
+  # Everything else: a method this server does not implement. An explicit
+  # atproto-proxy target wins; without it, a configured default_appview forwards
+  # only app.bsky.* methods. With no applicable target the answer remains 501.
+  # This must stay last so local routes keep precedence.
   scope "/xrpc", PesqueWeb.Xrpc do
     pipe_through :proxy_limits
 

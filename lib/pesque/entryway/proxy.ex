@@ -44,6 +44,32 @@ defmodule Pesque.Entryway.Proxy do
   def valid_nsid?(_nsid), do: false
 
   @doc """
+  Resolves the forwarding target from an explicit proxy header, or from the
+  configured default AppView for an unproxied `app.bsky.*` method.
+
+  An explicit header always wins and never falls back to the default when it is
+  malformed. A selected target still requires a valid NSID.
+  """
+  @spec resolve_target(String.t() | nil, String.t() | nil, String.t() | nil) ::
+          {:ok, target} | {:error, :missing_proxy | :invalid_proxy | :invalid_nsid}
+  def resolve_target(proxy_header, nsid, default_appview) do
+    with {:ok, target} <- proxy_target(proxy_header, nsid, default_appview),
+         true <- valid_nsid?(nsid) || {:error, :invalid_nsid} do
+      {:ok, target}
+    end
+  end
+
+  defp proxy_target(nil, nsid, default_appview)
+       when is_binary(nsid) and is_binary(default_appview) do
+    if String.starts_with?(nsid, "app.bsky."),
+      do: parse_header(default_appview),
+      else: {:error, :missing_proxy}
+  end
+
+  defp proxy_target(nil, _nsid, _default_appview), do: {:error, :missing_proxy}
+  defp proxy_target(proxy_header, _nsid, _default_appview), do: parse_header(proxy_header)
+
+  @doc """
   Finds the service named by `service_id` in a DID document and answers its
   endpoint. The id matches either the full DID plus fragment or the bare
   fragment, which is what the document may carry.

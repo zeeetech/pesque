@@ -455,12 +455,13 @@ defmodule PesqueWeb.Plugs.Auth do
     nsid = String.replace_prefix(conn.request_path, "/xrpc/", "")
     proxy = List.first(get_req_header(conn, "atproto-proxy"))
 
-    with {:ok, target} <- Proxy.parse_header(proxy),
+    with {:ok, target} <- Proxy.resolve_target(proxy, nsid, Pesque.default_appview()),
          true <- valid_nsid?(nsid) do
       {:ok, [Permission.rpc_required(nsid, target.did <> "#" <> target.service_id)]}
     else
-      # No header is the 501 the catch-all answers; a malformed one is its
-      # 400. Both are the controller's to answer, not this plug's.
+      # Without a header and without an applicable configured default, the
+      # controller answers 501; a malformed explicit header remains its 400.
+      # Both are the controller's to answer, not this plug's.
       _error -> :unbuildable
     end
   end

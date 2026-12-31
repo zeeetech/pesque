@@ -233,4 +233,4 @@ Everything written to a repo is public by protocol, including deleted records an
 - **`did:web` does not resolve:** confirm the public hostname, HTTPS document, proxy and advertised port.
 - **The AppView shows nothing or reads return `RepoNotFound`:** the DID may have been minted for another hostname or port. Check [configuration](installation.md#configuration).
 - **The firehose connects but stays silent:** disable proxy buffering.
-- **A method returns 501 `MethodNotImplemented`:** that route is not implemented; see [Sync support](#sync-support) for sync methods.
+- **A method returns 501 `MethodNotImplemented`:** that route is not implemented. For AppView methods, the client must send `atproto-proxy`, or set `default_appview = did:web:api.bsky.app#bsky_appview` to forward unproxied `app.bsky.*` calls. Other namespaces are not captured by this default. See [Sync support](#sync-support) for sync methods.

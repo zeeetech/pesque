@@ -151,4 +151,7 @@ defmodule Pesque do
   fetching from a host nobody chose is not a default anybody wants.
   """
   def lexicon_aggregator, do: Application.get_env(:pesque, :lexicon_aggregator)
+
+  @doc "The configured default AppView did#serviceId for unproxied app.bsky calls, or nil."
+  def default_appview, do: Application.get_env(:pesque, :default_appview)
 end

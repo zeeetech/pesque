@@ -49,6 +49,42 @@ defmodule Pesque.Entryway.ProxyTest do
     end
   end
 
+  describe "resolve_target/3" do
+    @explicit "did:plc:explicit#bsky_appview"
+    @default "did:web:api.bsky.app#bsky_appview"
+
+    test "an explicit header wins over the configured default" do
+      assert Proxy.resolve_target(@explicit, "app.bsky.feed.getTimeline", @default) ==
+               {:ok, %{did: "did:plc:explicit", service_id: "bsky_appview"}}
+    end
+
+    test "a malformed explicit header is not replaced by the default" do
+      assert Proxy.resolve_target("not-a-did", "app.bsky.feed.getTimeline", @default) ==
+               {:error, :invalid_proxy}
+    end
+
+    test "an unproxied app.bsky method uses the configured default" do
+      assert Proxy.resolve_target(nil, "app.bsky.feed.getTimeline", @default) ==
+               {:ok, %{did: "did:web:api.bsky.app", service_id: "bsky_appview"}}
+    end
+
+    test "the default does not capture other namespaces" do
+      for nsid <- ["chat.bsky.convo.getMessages", "com.atproto.unknown.method"] do
+        assert Proxy.resolve_target(nil, nsid, @default) == {:error, :missing_proxy}
+      end
+    end
+
+    test "without a default an unproxied method is still missing" do
+      assert Proxy.resolve_target(nil, "app.bsky.feed.getTimeline", nil) ==
+               {:error, :missing_proxy}
+    end
+
+    test "a selected target does not make an invalid NSID valid" do
+      assert Proxy.resolve_target(@explicit, "not-an-nsid", @default) ==
+               {:error, :invalid_nsid}
+    end
+  end
+
   describe "select_service/2" do
     test "matches a bare fragment id" do
       document = %{
